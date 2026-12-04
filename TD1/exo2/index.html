@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TD1 - Exo 2</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        #map { height: 500px; }
+    </style>
+</head>
+<body>
+    <h1>Exercice 2 : Leaflet et geolocalisation</h1>
+    <a href="../../index.html">Retour</a>
+
+    <div id="map"></div>
+
+    <script>
+        var map = L.map('map').setView([43.7009, 7.2683], 5);
+
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+
+        // marqueur sur Nice
+        L.marker([43.7009, 7.2683]).addTo(map).bindPopup("Nice centre");
+
+        // triangle des Bermudes (Miami, Bermudes, San Juan)
+        L.polygon([
+            [25.7617, -80.1918],
+            [32.3078, -64.7505],
+            [18.4655, -66.1057]
+        ], { color: 'red' }).addTo(map).bindPopup("Triangle des Bermudes");
+
+        // ma position
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(function (pos) {
+                var lat = pos.coords.latitude;
+                var lon = pos.coords.longitude;
+                map.setView([lat, lon], 13);
+                L.marker([lat, lon]).addTo(map).bindPopup("Ma position").openPopup();
+            }, function (err) {
+                alert("Erreur " + err.code + " : " + err.message);
+            });
+        } else {
+            alert("La geolocalisation n'est pas supportee");
+        }
+    </script>
+</body>
+</html>

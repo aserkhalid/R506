@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TD1 - Exo 1</title>
+</head>
+<body>
+    <h1>Exercice 1 : Geolocalisation</h1>
+    <a href="../../index.html">Retour</a>
+
+    <h2>getCurrentPosition()</h2>
+    <div id="current">En attente...</div>
+
+    <h2>watchPosition()</h2>
+    <div id="watch">En attente...</div>
+
+    <script>
+        function afficher(position, id) {
+            var c = position.coords;
+            document.getElementById(id).innerHTML =
+                "Longitude : " + c.longitude + "<br>" +
+                "Latitude : " + c.latitude + "<br>" +
+                "Altitude : " + c.altitude + "<br>" +
+                "Precision : " + c.accuracy + " m<br>" +
+                "Vitesse : " + c.speed + "<br>" +
+                "Date : " + new Date(position.timestamp).toLocaleString();
+        }
+
+        function erreur(err) {
+            alert("Erreur " + err.code + " : " + err.message);
+        }
+
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(function (pos) {
+                afficher(pos, "current");
+            }, erreur);
+
+            navigator.geolocation.watchPosition(function (pos) {
+                afficher(pos, "watch");
+            }, erreur);
+        } else {
+            alert("La geolocalisation n'est pas supportee");
+        }
+    </script>
+</body>
+</html>
