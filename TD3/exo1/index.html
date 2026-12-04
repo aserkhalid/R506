@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TD3 - Geolocalisation et 3D</title>
+    <style>
+        body { margin: 0; overflow: hidden; }
+        a { position: absolute; top: 10px; left: 10px; color: white; }
+    </style>
+</head>
+<body>
+    <a href="../../index.html">Retour</a>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const API_KEY = 'rc_live_79fc3bb42ffe40129d83913162cf5f36';
+
+        // scene + camera + light + renderer
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 0, 3);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 1));
+        const light = new THREE.DirectionalLight(0xffffff, 1.5);
+        light.position.set(5, 3, 5);
+        scene.add(light);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+
+        // terre : sphere de rayon 1
+        const textureTerre = new THREE.TextureLoader().load('https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/textures/planets/earth_atmos_2048.jpg');
+        textureTerre.colorSpace = THREE.SRGBColorSpace;
+        const terre = new THREE.Mesh(
+            new THREE.SphereGeometry(1, 64, 64),
+            new THREE.MeshStandardMaterial({ map: textureTerre })
+        );
+        scene.add(terre);
+
+        // conversion lat/lon -> x,y,z (axe y vers le haut dans threejs)
+        function latLonToXYZ(lat, lon, r) {
+            const phi = lat * Math.PI / 180;
+            const lambda = lon * Math.PI / 180;
+            const x = r * Math.cos(phi) * Math.cos(lambda);
+            const y = r * Math.sin(phi);
+            const z = -r * Math.cos(phi) * Math.sin(lambda);
+            return new THREE.Vector3(x, y, z);
+        }
+
+        // ma position
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(function (pos) {
+                const marqueur = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.02, 16, 16),
+                    new THREE.MeshBasicMaterial({ color: 0xff0000 })
+                );
+                marqueur.position.copy(latLonToXYZ(pos.coords.latitude, pos.coords.longitude, 1));
+                terre.add(marqueur);
+            }, function (err) {
+                alert("Erreur " + err.code + " : " + err.message);
+            });
+        }
+
+        // pays avec leur drapeau
+        const pays = ['france', 'japan', 'brazil', 'canada', 'australia', 'egypt'];
+
+        function ajouterDrapeau(lat, lon, code) {
+            const texture = new THREE.TextureLoader().load('https://flagcdn.com/w160/' + code + '.png');
+            texture.colorSpace = THREE.SRGBColorSpace;
+            const drapeau = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.15, 0.1),
+                new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide })
+            );
+            const p = latLonToXYZ(lat, lon, 1.05);
+            drapeau.position.copy(p);
+            drapeau.lookAt(p.clone().multiplyScalar(2));
+            terre.add(drapeau);
+        }
+
+        pays.forEach(function (nom) {
+            fetch('https://api.restcountries.com/countries/v5?q=' + nom + '&limit=1&api_key=' + API_KEY)
+                .then(function (rep) { return rep.json(); })
+                .then(function (data) {
+                    const c = data.data.objects[0];
+                    ajouterDrapeau(c.coordinates.lat, c.coordinates.lng, c.codes.alpha_2.toLowerCase());
+                })
+                .catch(function (err) { console.error(err); });
+        });
+
+        function animate() {
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        renderer.setAnimationLoop(animate);
+
+        window.addEventListener('resize', function () {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
