@@ -112,9 +112,37 @@
             }, true);
         };
 
+        // premiere position gps = origine de la scene (0, 0, 0)
+        let origine = null;
+
+        // convertit lat/lon en metres par rapport a l'origine
+        // x = est, z = nord (comme les cubes du prof)
+        const latLonToMetres = (lat, lon) => {
+            const nord = (lat - origine.lat) * 111320;
+            const est = (lon - origine.lon) * 111320 * Math.cos(origine.lat * Math.PI / 180);
+            return new BABYLON.Vector3(est, 0, nord);
+        };
+
+        // cube blanc place sur un vrai point gps (3 m au nord de l'origine)
+        const distanceCubeGPS = 3;
+        const creerCubeGPS = () => {
+            const cubeLat = origine.lat + distanceCubeGPS / 111320;
+            const cubeLon = origine.lon;
+
+            const cubeGPS = BABYLON.MeshBuilder.CreateBox("cubeGPS", { size: 1 }, scene);
+            cubeGPS.position = latLonToMetres(cubeLat, cubeLon);
+            cubeGPS.material = new BABYLON.StandardMaterial("matGPS", scene);
+            cubeGPS.material.emissiveColor = BABYLON.Color3.White();
+        };
+
         // position gps, mise a jour quand on bouge
         const setupGPS = () => {
             navigator.geolocation.watchPosition((pos) => {
+                if (origine === null) {
+                    origine = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+                    creerCubeGPS();
+                }
+
                 texteGPS = `Lat: ${pos.coords.latitude.toFixed(6)}<br>` +
                            `Lon: ${pos.coords.longitude.toFixed(6)}<br>` +
                            `Précision: ${pos.coords.accuracy.toFixed(0)} m`;
