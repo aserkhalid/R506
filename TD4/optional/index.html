@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+    <title>TD4 - Optionnel : Messi pose sur une surface</title>
+    <!-- model-viewer (Google) : affiche un modele 3D et le pose en AR sur une vraie surface -->
+    <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4.3.1/dist/model-viewer.min.js"></script>
+    <style>
+        html, body { margin: 0; width: 100%; height: 100%; font-family: sans-serif; }
+        model-viewer { width: 100%; height: 100%; background-color: #eeeeee; }
+        #haut { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1; font-size: 14px; }
+        #credit { position: absolute; bottom: 5px; left: 5px; font-size: 10px; z-index: 1; }
+    </style>
+</head>
+<body>
+    <div id="haut">
+        <a href="../../index.html">Retour</a><br>
+        Appuyez sur le bouton AR en bas à droite, puis visez le sol pour poser Messi.
+        Il reste à sa place quand vous bougez autour de lui.
+    </div>
+
+    <!--
+        src : le modele 3D (le meme que dans exo2)
+        ar : active le bouton "voir en AR"
+        ar-modes : webxr / scene-viewer (android), quick-look (iphone)
+        ar-placement="floor" : on le pose sur le sol
+        camera-controls : on peut le tourner avec le doigt avant de passer en AR
+        scale : le modele fait ~1.9 m, on le reduit a ~1.7 m (taille reelle)
+    -->
+    <model-viewer
+        src="../exo2/messi/scene.gltf"
+        alt="Lionel Messi en 3D"
+        ar
+        ar-modes="webxr scene-viewer quick-look"
+        ar-placement="floor"
+        camera-controls
+        scale="0.9 0.9 0.9"
+        shadow-intensity="1">
+    </model-viewer>
+
+    <div id="credit">
+        Modèle 3D : <a href="https://sketchfab.com/3d-models/lionel-messi-28698d597d404482a585e6d795bc8357">"Lionel Messi"</a>
+        par <a href="https://sketchfab.com/bakhats110">Shah Bakhat026</a>, licence <a href="http://creativecommons.org/licenses/by/4.0/">CC-BY-4.0</a>
+    </div>
+</body>
+</html>
