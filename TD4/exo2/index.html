@@ -42,6 +42,8 @@
             const camera = new BABYLON.FreeCamera("camera", new BABYLON.Vector3(0, 0, 0), scene);
             // angle de vue proche de celui de la camera du telephone (~63°)
             camera.fov = 1.1;
+            // par defaut babylon n'affiche rien a moins de 1 m : on descend a 5 cm
+            camera.minZ = 0.05;
 
             return scene;
         };
@@ -104,11 +106,12 @@
 
         // cube blanc place sur un vrai point gps (3 m au nord de l'origine)
         const distanceCubeGPS = 3;
+        let cubeGPS = null;
         const creerCubeGPS = () => {
             const cubeLat = origine.lat + distanceCubeGPS / 111320;
             const cubeLon = origine.lon;
 
-            const cubeGPS = BABYLON.MeshBuilder.CreateBox("cubeGPS", { size: 0.3 }, scene);
+            cubeGPS = BABYLON.MeshBuilder.CreateBox("cubeGPS", { size: 0.3 }, scene);
             cubeGPS.position = latLonToMetres(cubeLat, cubeLon);
             cubeGPS.material = new BABYLON.StandardMaterial("matGPS", scene);
             cubeGPS.material.emissiveColor = BABYLON.Color3.White();
@@ -122,9 +125,19 @@
                     creerCubeGPS();
                 }
 
+                // on deplace la camera 3D a notre position (en metres depuis l'origine)
+                const camera = scene.activeCamera;
+                const maPosition = latLonToMetres(pos.coords.latitude, pos.coords.longitude);
+                camera.position.x = maPosition.x;
+                camera.position.z = maPosition.z;
+
+                // distance entre nous et le cube
+                const distanceCube = BABYLON.Vector3.Distance(camera.position, cubeGPS.position);
+
                 texteGPS = `Lat: ${pos.coords.latitude.toFixed(6)}<br>` +
                            `Lon: ${pos.coords.longitude.toFixed(6)}<br>` +
-                           `Précision: ${pos.coords.accuracy.toFixed(0)} m`;
+                           `Précision: ${pos.coords.accuracy.toFixed(0)} m<br>` +
+                           `Distance cube: ${distanceCube.toFixed(1)} m`;
                 afficherInfo();
             }, (err) => {
                 texteGPS = "Erreur GPS: " + err.message;
