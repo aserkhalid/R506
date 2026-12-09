@@ -11,12 +11,14 @@
         model-viewer { width: 100%; height: 100%; background-color: #eeeeee; }
         #haut { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1; font-size: 14px; }
         #credit { position: absolute; bottom: 5px; left: 5px; font-size: 10px; z-index: 1; }
+        #bouton-ar { position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); padding: 15px 30px; font-size: 18px; background: #1a73e8; color: white; border: none; border-radius: 25px; }
+        #pas-ar { display: none; position: absolute; bottom: 40px; left: 10px; right: 10px; text-align: center; color: #b00020; font-size: 14px; z-index: 1; }
     </style>
 </head>
 <body>
     <div id="haut">
         <a href="../../index.html">Retour</a><br>
-        Appuyez sur le bouton AR en bas à droite, puis visez le sol pour poser Messi.
+        Appuyez sur "Voir en AR", puis visez le sol pour poser Messi.
         Il reste à sa place quand vous bougez autour de lui.
     </div>
 
@@ -37,7 +39,20 @@
         camera-controls
         scale="0.9 0.9 0.9"
         shadow-intensity="1">
+        <!-- notre bouton AR (celui par defaut est juste une petite icone) -->
+        <button slot="ar-button" id="bouton-ar">Voir en AR</button>
     </model-viewer>
+    <div id="pas-ar">AR non disponible ici : ouvrez cette page directement dans Safari (iPhone) ou Chrome (Android).</div>
+
+    <script>
+        // si le telephone/navigateur ne peut pas faire d'AR, on affiche un message
+        const viewer = document.querySelector('model-viewer');
+        viewer.addEventListener('load', () => {
+            if (!viewer.canActivateAR) {
+                document.getElementById('pas-ar').style.display = 'block';
+            }
+        });
+    </script>
 
     <div id="credit">
         Modèle 3D : <a href="https://sketchfab.com/3d-models/lionel-messi-28698d597d404482a585e6d795bc8357">"Lionel Messi"</a>
