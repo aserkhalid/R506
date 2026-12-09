@@ -1,0 +1,11 @@
+Model Information:
+* title:	Lionel Messi
+* source:	https://sketchfab.com/3d-models/lionel-messi-28698d597d404482a585e6d795bc8357
+* author:	Shah Bakhat026 (https://sketchfab.com/bakhats110)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Lionel Messi" (https://sketchfab.com/3d-models/lionel-messi-28698d597d404482a585e6d795bc8357) by Shah Bakhat026 (https://sketchfab.com/bakhats110) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

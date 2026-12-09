@@ -11,11 +11,19 @@
         #boutons { position: absolute; bottom: 10px; right: 10px; display: flex; flex-direction: column; gap: 10px; }
         #boutons button { padding: 15px 20px; font-size: 16px; }
         #start { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 15px 30px; font-size: 18px; }
+        #credit { position: absolute; top: 5px; right: 5px; color: white; background-color: rgba(0,0,0,0.5); padding: 3px 6px; font-family: sans-serif; font-size: 10px; }
+        #credit a { color: white; }
     </style>
     <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <!-- pour charger les modeles 3D .gltf -->
+    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
 </head>
 <body>
     <div id="info">Initialisation...</div>
+    <div id="credit">
+        Modèle 3D : <a href="https://sketchfab.com/3d-models/lionel-messi-28698d597d404482a585e6d795bc8357">"Lionel Messi"</a>
+        par <a href="https://sketchfab.com/bakhats110">Shah Bakhat026</a>, licence <a href="http://creativecommons.org/licenses/by/4.0/">CC-BY-4.0</a>
+    </div>
     <button id="start">Démarrer</button>
     <!-- pour tester a l'interieur : simule la marche -->
     <div id="boutons">
@@ -34,6 +42,19 @@
 
         // Variables pour le lissage de l'orientation
         let targetAngleY = 0;
+
+        // inclinaison haut/bas du telephone (0 = droit devant, 90 = vers le sol)
+        let targetPitch = 0;
+        let smoothedPitch = 0;
+        const majInclinaison = (beta) => {
+            if (beta === null) return;
+            // telephone debout : beta = 90 -> on regarde devant
+            // telephone a plat ecran vers le haut : beta = 0 -> on regarde le sol
+            targetPitch = Math.max(-90, Math.min(90, 90 - beta));
+        };
+
+        // hauteur du telephone par rapport au sol (la camera 3D est a y = 0)
+        const hauteurTelephone = 1.3;
 
         // texte affiche en bas a gauche : cap + position gps
         let texteCap = "";
@@ -84,6 +105,7 @@
                     const compensatedAlpha = event.alpha - screenAngle;
 
                     targetAngleY = -compensatedAlpha;
+                    majInclinaison(event.beta);
                     texteCap = `Cap: ${(compensatedAlpha % 360).toFixed(1)}°`;
                     afficherInfo();
                 }
@@ -95,6 +117,7 @@
                     const screenAngle = screen.orientation ? screen.orientation.angle : 0;
                     const compensatedAlpha = 360 - event.webkitCompassHeading - screenAngle;
                     targetAngleY = -compensatedAlpha;
+                    majInclinaison(event.beta);
                     texteCap = `Cap: ${event.webkitCompassHeading.toFixed(1)}°`;
                     afficherInfo();
                 }
@@ -112,17 +135,32 @@
             return new BABYLON.Vector3(est, 0, nord);
         };
 
-        // cube blanc place sur un vrai point gps (3 m au nord de l'origine)
-        const distanceCubeGPS = 3;
-        let cubeGPS = null;
-        const creerCubeGPS = () => {
-            const cubeLat = origine.lat + distanceCubeGPS / 111320;
-            const cubeLon = origine.lon;
+        // messi place sur un vrai point gps (3 m au nord de l'origine), debout sur le sol
+        const distanceMessi = 3;
+        // en metres : 0.5 = figurine (on peut le voir d'en haut), 1.70 = taille reelle
+        const tailleMessi = 0.5;
+        let pointMessi = null;
+        const creerMessi = () => {
+            const messiLat = origine.lat + distanceMessi / 111320;
+            const messiLon = origine.lon;
+            pointMessi = latLonToMetres(messiLat, messiLon);
 
-            cubeGPS = BABYLON.MeshBuilder.CreateBox("cubeGPS", { size: 0.3 }, scene);
-            cubeGPS.position = latLonToMetres(cubeLat, cubeLon);
-            cubeGPS.material = new BABYLON.StandardMaterial("matGPS", scene);
-            cubeGPS.material.emissiveColor = BABYLON.Color3.White();
+            BABYLON.SceneLoader.ImportMeshAsync("", "messi/", "scene.gltf", scene).then((resultat) => {
+                const messi = resultat.meshes[0];
+
+                // mise a l'echelle : on veut qu'il mesure 1.70 m
+                const bornes = messi.getHierarchyBoundingVectors();
+                const echelle = tailleMessi / (bornes.max.y - bornes.min.y);
+                messi.scaling.scaleInPlace(echelle);
+
+                // on le tourne de 180° pour qu'il nous regarde (sinon on voit son dos)
+                messi.rotate(BABYLON.Axis.Y, Math.PI, BABYLON.Space.WORLD);
+
+                // les pieds sur le sol (le sol est a 1.3 m sous le telephone)
+                messi.position.x = pointMessi.x;
+                messi.position.z = pointMessi.z;
+                messi.position.y = -hauteurTelephone - bornes.min.y * echelle;
+            });
         };
 
         // notre position en metres (gps) + le deplacement fait avec les boutons
@@ -130,24 +168,26 @@
         let decalage = new BABYLON.Vector3(0, 0, 0);
         let modeTest = false;
 
-        // on deplace la camera 3D a notre position et on affiche la distance au cube
+        // on deplace la camera 3D a notre position et on affiche la distance a messi (au sol)
         const placerCamera = () => {
             const camera = scene.activeCamera;
             camera.position.x = positionGPS.x + decalage.x;
             camera.position.z = positionGPS.z + decalage.z;
 
-            const distanceCube = BABYLON.Vector3.Distance(camera.position, cubeGPS.position);
-            texteDistance = `Distance cube: ${distanceCube.toFixed(1)} m` + (modeTest ? " (test)" : "");
+            const dx = pointMessi.x - camera.position.x;
+            const dz = pointMessi.z - camera.position.z;
+            const distanceMessiActuelle = Math.sqrt(dx * dx + dz * dz);
+            texteDistance = `Distance Messi: ${distanceMessiActuelle.toFixed(1)} m` + (modeTest ? " (test)" : "");
             afficherInfo();
         };
 
         // boutons : on avance/recule de 0.5 m dans la direction ou regarde le telephone
+        // (on utilise seulement le cap, pas l'inclinaison, sinon on ne peut pas avancer en regardant le sol)
         const marcher = (pas) => {
             if (positionGPS === null) return; // pas encore de gps
             modeTest = true;
-            const direction = scene.activeCamera.getDirection(BABYLON.Axis.Z);
-            direction.y = 0;
-            direction.normalize();
+            const angle = scene.activeCamera.rotation.y;
+            const direction = new BABYLON.Vector3(Math.sin(angle), 0, Math.cos(angle));
             decalage.addInPlace(direction.scale(pas));
             placerCamera();
         };
@@ -159,7 +199,7 @@
             navigator.geolocation.watchPosition((pos) => {
                 if (origine === null) {
                     origine = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-                    creerCubeGPS();
+                    creerMessi();
                 }
 
                 texteGPS = `Lat: ${pos.coords.latitude.toFixed(6)}<br>` +
@@ -207,7 +247,11 @@
             smoothedAngleY += delta * smoothingFactor;
             
             scene.activeCamera.rotation.y = BABYLON.Tools.ToRadians(smoothedAngleY);
-            
+
+            // inclinaison haut/bas (lissee aussi)
+            smoothedPitch += (targetPitch - smoothedPitch) * smoothingFactor;
+            scene.activeCamera.rotation.x = BABYLON.Tools.ToRadians(smoothedPitch);
+
             scene.render();
         });
 
