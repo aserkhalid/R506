@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TD5 exo1 - Carte interactive IA (main + voix)</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- ml5.js : modeles d'IA prets a l'emploi (ici handPose = detection de la main) -->
+    <script src="https://unpkg.com/ml5@1.2.1/dist/ml5.min.js"></script>
+    <style>
+        html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+        #carte { position: absolute; inset: 0; }
+        .panneau { position: absolute; z-index: 1000; background: rgba(20, 24, 33, .88); color: #fff;
+                   border-radius: 12px; padding: 10px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+        #haut { top: 10px; left: 55px; right: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        #haut a { color: #9cf; margin-right: 6px; }
+        #haut h1 { font-size: 16px; margin: 0 10px 0 0; }
+        button { background: #2d6cdf; color: #fff; border: 0; border-radius: 8px; padding: 8px 12px;
+                 font-size: 14px; cursor: pointer; }
+        button.actif { background: #e0424a; }
+        button:disabled { opacity: .5; cursor: default; }
+        #commande { flex: 1; min-width: 160px; padding: 8px; border-radius: 8px; border: 0; font-size: 14px; }
+        /* webcam en bas a droite, en miroir pour que ce soit naturel */
+        #webcam { bottom: 20px; right: 10px; width: 240px; padding: 6px; display: none; }
+        #webcam .cadre { position: relative; width: 240px; height: 180px; }
+        #webcam video, #webcam canvas { position: absolute; inset: 0; width: 100%; height: 100%;
+                                        transform: scaleX(-1); border-radius: 8px; }
+        #geste { text-align: center; font-size: 15px; margin-top: 4px; }
+        #aide { bottom: 20px; left: 10px; max-width: 290px; font-size: 13px; line-height: 1.45; }
+        #aide h2 { font-size: 14px; margin: 0 0 4px; }
+        #aide ul { margin: 0 0 6px; padding-left: 18px; }
+        #bulle { top: 64px; left: 50%; transform: translateX(-50%); display: none; font-size: 15px; }
+        .popup-lieu img { width: 100%; border-radius: 6px; }
+        .popup-lieu h3 { margin: 4px 0; font-size: 15px; }
+    </style>
+</head>
+<body>
+    <div id="carte"></div>
+
+    <div id="haut" class="panneau">
+        <a href="../../index.html">Retour</a>
+        <h1>Carte IA</h1>
+        <button id="btnMain">✋ Activer la main</button>
+        <button id="btnVoix">🎤 Activer la voix</button>
+        <button id="btnLieux">📍 Lieux autour</button>
+        <input id="commande" placeholder="ou tapez une commande : « va à Nice », « zoom », « lieux »...">
+    </div>
+
+    <div id="bulle" class="panneau"></div>
+
+    <div id="webcam" class="panneau">
+        <div class="cadre">
+            <video id="video" autoplay playsinline muted></video>
+            <canvas id="squelette" width="640" height="480"></canvas>
+        </div>
+        <div id="geste">Chargement du modele...</div>
+    </div>
+
+    <div id="aide" class="panneau">
+        <h2>✋ Gestes (webcam)</h2>
+        <ul>
+            <li>Main ouverte : déplacer la carte (joystick)</li>
+            <li>🤏 Pincer pouce + index : zoom +</li>
+            <li>✊ Poing fermé : zoom −</li>
+            <li>☝️ Index levé : lieux Wikipédia autour</li>
+            <li>✌️ Victoire : revenir sur ma position</li>
+        </ul>
+        <h2>🎤 Voix (Chrome)</h2>
+        « zoom » · « dézoome » · « va à Paris » · « où est la tour Eiffel » ·
+        « nord / sud / est / ouest » · « satellite » · « plan » · « lieux » · « où suis-je »
+    </div>
+
+    <script>
+        // ------------------------------------------------------------------
+        // 1) la carte Leaflet (plan OSM + satellite Esri)
+        // ------------------------------------------------------------------
+        const plan = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19, attribution: '&copy; OpenStreetMap'
+        });
+        const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19, attribution: 'Esri World Imagery'
+        });
+        const carte = L.map('carte', { layers: [plan], zoomControl: true }).setView([43.7, 7.27], 13);
+        L.control.layers({ 'Plan': plan, 'Satellite': satellite }, null, { position: 'bottomright' }).addTo(carte);
+
+        const coucheLieux = L.layerGroup().addTo(carte);
+        let maPosition = null;
+        let marqueurMoi = null;
+
+        // petite bulle de texte en haut (ce qui a ete compris / fait)
+        const bulle = document.getElementById('bulle');
+        let timerBulle = null;
+        function afficher(texte) {
+            bulle.textContent = texte;
+            bulle.style.display = 'block';
+            clearTimeout(timerBulle);
+            timerBulle = setTimeout(function () { bulle.style.display = 'none'; }, 3500);
+        }
+
+        // synthese vocale : l'application repond a voix haute
+        function parler(texte) {
+            afficher(texte);
+            if (!('speechSynthesis' in window)) return;
+            speechSynthesis.cancel();
+            const phrase = new SpeechSynthesisUtterance(texte);
+            phrase.lang = 'fr-FR';
+            speechSynthesis.speak(phrase);
+        }
+
+        // ------------------------------------------------------------------
+        // 2) les actions sur la carte (appelees par les gestes ET par la voix)
+        // ------------------------------------------------------------------
+        const actions = {
+            zoomPlus: function () { carte.zoomIn(); afficher('Zoom + (' + (carte.getZoom() + 1) + ')'); },
+            zoomMoins: function () { carte.zoomOut(); afficher('Zoom − (' + (carte.getZoom() - 1) + ')'); },
+            deplacer: function (dx, dy) { carte.panBy([dx, dy], { animate: true, duration: 0.4 }); },
+            satellite: function () { carte.removeLayer(plan); carte.addLayer(satellite); parler('Vue satellite'); },
+            plan: function () { carte.removeLayer(satellite); carte.addLayer(plan); parler('Vue plan'); },
+            maPosition: function () {
+                if (!navigator.geolocation) { parler('Géolocalisation indisponible'); return; }
+                afficher('Recherche de votre position...');
+                navigator.geolocation.getCurrentPosition(function (pos) {
+                    maPosition = [pos.coords.latitude, pos.coords.longitude];
+                    if (marqueurMoi) carte.removeLayer(marqueurMoi);
+                    marqueurMoi = L.circleMarker(maPosition, { radius: 9, color: '#fff', weight: 3, fillColor: '#2d6cdf', fillOpacity: 1 })
+                        .addTo(carte).bindPopup('Vous êtes ici (± ' + Math.round(pos.coords.accuracy) + ' m)');
+                    carte.flyTo(maPosition, 16);
+                    parler('Vous êtes ici');
+                }, function (err) {
+                    parler('Position refusée ou indisponible');
+                    console.error(err);
+                }, { enableHighAccuracy: true, timeout: 10000 });
+            },
+            allerA: function (lieu) {
+                afficher('Recherche de « ' + lieu + ' »...');
+                // geocodage avec Nominatim (OpenStreetMap), sans cle
+                fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fr&q=' + encodeURIComponent(lieu))
+                    .then(function (rep) { return rep.json(); })
+                    .then(function (data) {
+                        if (data.length === 0) { parler('Je ne trouve pas ' + lieu); return; }
+                        const r = data[0];
+                        const bbox = r.boundingbox.map(Number); // [sud, nord, ouest, est]
+                        carte.flyToBounds([[bbox[0], bbox[2]], [bbox[1], bbox[3]]], { maxZoom: 17, duration: 2 });
+                        L.popup().setLatLng([r.lat, r.lon]).setContent('<b>' + r.display_name + '</b>').openOn(carte);
+                        parler('Direction ' + r.display_name.split(',')[0]);
+                    })
+                    .catch(function () { parler('Erreur de recherche'); });
+            },
+            lieux: chargerLieux
+        };
+
+        // ------------------------------------------------------------------
+        // 3) donnees geolocalisees : articles Wikipedia autour du centre (REST API)
+        // ------------------------------------------------------------------
+        function chargerLieux() {
+            const centre = carte.getCenter();
+            // rayon = distance centre -> coin de la carte, limite a 10 km par l'API
+            const rayon = Math.min(10000, Math.max(100, Math.round(centre.distanceTo(carte.getBounds().getNorthEast()))));
+            const url = 'https://fr.wikipedia.org/w/api.php?action=query&format=json&origin=*' +
+                '&generator=geosearch&ggscoord=' + centre.lat + '|' + centre.lng + '&ggsradius=' + rayon + '&ggslimit=40' +
+                '&prop=coordinates|pageimages|description&colimit=max&piprop=thumbnail&pithumbsize=240';
+            afficher('Recherche des lieux Wikipédia...');
+            fetch(url)
+                .then(function (rep) { return rep.json(); })
+                .then(function (data) {
+                    coucheLieux.clearLayers();
+                    const pages = data.query ? Object.values(data.query.pages) : [];
+                    let nb = 0;
+                    pages.forEach(function (p) {
+                        if (!p.coordinates) return;
+                        nb++;
+                        const c = p.coordinates[0];
+                        const html = '<div class="popup-lieu">' +
+                            (p.thumbnail ? '<img src="' + p.thumbnail.source + '">' : '') +
+                            '<h3>' + p.title + '</h3>' + (p.description || '') +
+                            '<br><a target="_blank" href="https://fr.wikipedia.org/?curid=' + p.pageid + '">Lire sur Wikipédia</a></div>';
+                        L.marker([c.lat, c.lon], { title: p.title }).addTo(coucheLieux).bindPopup(html, { maxWidth: 240 });
+                    });
+                    parler(nb === 0 ? 'Aucun lieu trouvé ici' : nb + ' lieux trouvés autour');
+                })
+                .catch(function () { parler('Erreur Wikipédia'); });
+        }
+
+        // ------------------------------------------------------------------
+        // 4) commandes en langage naturel (voix ou clavier)
+        // ------------------------------------------------------------------
+        function normaliser(txt) {
+            return txt.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+        }
+
+        function executerCommande(phrase) {
+            const t = normaliser(phrase);
+            afficher('« ' + phrase + ' »');
+            let m;
+            // d'abord les phrases avec un lieu (sinon "ou est" serait pris pour la direction "est")
+            if ((m = t.match(/\b(?:ou est|ou se trouve|va|vas|aller|allez|montre(?:-moi| moi)?|cherche|trouve|emmene-moi|emmene moi)\s+(?:a |au |aux |en |vers |sur |la |le |les )?(.+)/))
+                && !/^(lieux|ma position|moi)$/.test(m[1])) {
+                actions.allerA(m[1]);
+            } else if (/dezoom|moins|eloigne|recule|arriere/.test(t)) actions.zoomMoins();
+            else if (/zoom|plus|rapproche|approche|avance/.test(t)) actions.zoomPlus();
+            else if (/ou suis|ma position|localise|moi/.test(t)) actions.maPosition();
+            else if (/satellite|aerien/.test(t)) actions.satellite();
+            else if (/\bplan\b|\bcarte\b/.test(t)) actions.plan();
+            else if (/lieux|autour|interessant|wikipedia|visiter|monument/.test(t)) actions.lieux();
+            else if (/\bnord\b|\bhaut\b/.test(t)) actions.deplacer(0, -250);
+            else if (/\bsud\b|\bbas\b/.test(t)) actions.deplacer(0, 250);
+            else if (/\best\b|\bdroite\b/.test(t)) actions.deplacer(250, 0);
+            else if (/\bouest\b|\bgauche\b/.test(t)) actions.deplacer(-250, 0);
+            else if (/aide/.test(t)) parler('Dites par exemple : va à Paris, zoom, lieux, satellite');
+            else parler("Je n'ai pas compris");
+        }
+
+        const champ = document.getElementById('commande');
+        champ.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && champ.value.trim() !== '') {
+                executerCommande(champ.value);
+                champ.value = '';
+            }
+        });
+        document.getElementById('btnLieux').onclick = chargerLieux;
+
+        // reconnaissance vocale (Web Speech API, Chrome / Edge)
+        const btnVoix = document.getElementById('btnVoix');
+        const Reconnaissance = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let reco = null;
+        let ecoute = false;
+        if (!Reconnaissance) {
+            btnVoix.disabled = true;
+            btnVoix.title = 'Reconnaissance vocale non supportée (utilisez Chrome)';
+        } else {
+            reco = new Reconnaissance();
+            reco.lang = 'fr-FR';
+            reco.continuous = true;
+            reco.interimResults = false;
+            reco.onresult = function (e) {
+                const phrase = e.results[e.results.length - 1][0].transcript;
+                executerCommande(phrase);
+            };
+            // chrome coupe l'ecoute apres un silence : on relance
+            reco.onend = function () { if (ecoute) reco.start(); };
+            reco.onerror = function (e) {
+                if (e.error === 'not-allowed') { ecoute = false; majBoutonVoix(); parler('Micro refusé'); }
+            };
+            btnVoix.onclick = function () {
+                ecoute = !ecoute;
+                if (ecoute) { reco.start(); parler("Je vous écoute"); } else reco.stop();
+                majBoutonVoix();
+            };
+        }
+        function majBoutonVoix() {
+            btnVoix.classList.toggle('actif', ecoute);
+            btnVoix.textContent = ecoute ? '🎤 Stop voix' : '🎤 Activer la voix';
+        }
+
+        // ------------------------------------------------------------------
+        // 5) controle par la main : webcam + ml5 handPose
+        // ------------------------------------------------------------------
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('squelette');
+        const ctx = canvas.getContext('2d');
+        const texteGeste = document.getElementById('geste');
+        const btnMain = document.getElementById('btnMain');
+        let handPose = null;
+        let mains = [];
+        let mainActive = false;
+
+        // liaisons entre les 21 points de la main (pour dessiner le squelette)
+        const liaisons = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11],
+            [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20]];
+
+        btnMain.onclick = function () {
+            if (mainActive) { arreterMain(); return; }
+            btnMain.disabled = true;
+            document.getElementById('webcam').style.display = 'block';
+            texteGeste.textContent = 'Ouverture de la caméra...';
+            navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } })
+                .then(function (flux) {
+                    video.srcObject = flux;
+                    return video.play();
+                })
+                .then(function () {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    texteGeste.textContent = 'Chargement du modèle IA...';
+                    if (handPose) return demarrerDetection();
+                    handPose = ml5.handPose({ maxHands: 1 }, demarrerDetection);
+                })
+                .catch(function (err) {
+                    console.error(err);
+                    texteGeste.textContent = 'Caméra inaccessible (HTTPS ?)';
+                    btnMain.disabled = false;
+                });
+        };
+
+        function demarrerDetection() {
+            mainActive = true;
+            btnMain.disabled = false;
+            btnMain.classList.add('actif');
+            btnMain.textContent = '✋ Stop main';
+            texteGeste.textContent = 'Montrez votre main 🖐️';
+            handPose.detectStart(video, function (resultats) { mains = resultats; });
+        }
+
+        function arreterMain() {
+            mainActive = false;
+            handPose.detectStop();
+            video.srcObject.getTracks().forEach(function (t) { t.stop(); });
+            document.getElementById('webcam').style.display = 'none';
+            btnMain.classList.remove('actif');
+            btnMain.textContent = '✋ Activer la main';
+            mains = [];
+        }
+
+        function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+        // reconnaissance du geste a partir des 21 points
+        function reconnaitreGeste(main) {
+            const k = main.keypoints;
+            const poignet = k[0];
+            const taille = distance(poignet, k[9]); // poignet -> base du majeur = taille de la main
+            // un doigt est leve si le bout est plus loin du poignet que l'articulation du milieu
+            const leve = function (bout, milieu) { return distance(k[bout], poignet) > distance(k[milieu], poignet) * 1.15; };
+            const index = leve(8, 6), majeur = leve(12, 10), annulaire = leve(16, 14), auriculaire = leve(20, 18);
+            // pince = pouce et index se touchent, MAIS l'index reste loin de la paume
+            // (dans un poing le pouce touche aussi l'index : sans ce test le poing etait pris pour une pince)
+            const pince = distance(k[4], k[8]) < taille * 0.28 && distance(k[8], poignet) > taille * 1.3;
+
+            if (pince) return 'pince';
+            if (index && majeur && annulaire && auriculaire) return 'ouverte';
+            if (index && majeur && !annulaire && !auriculaire) return 'victoire';
+            if (index && !majeur && !annulaire && !auriculaire) return 'index';
+            if (!index && !majeur && !annulaire && !auriculaire) return 'poing';
+            return 'autre';
+        }
+
+        const nomsGestes = { ouverte: '🖐️ Déplacement', pince: '🤏 Zoom +', poing: '✊ Zoom −',
+            index: '☝️ Lieux autour', victoire: '✌️ Ma position', autre: '…', aucune: 'Aucune main' };
+
+        // un geste doit etre stable quelques images avant de declencher une action
+        let gestePrecedent = 'aucune';
+        let compteur = 0;
+        let derniereAction = 0;
+        const IMAGES_STABLES = 6;
+        const PAUSE_ACTION = 1200; // ms entre deux actions ponctuelles
+
+        function boucle() {
+            requestAnimationFrame(boucle);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (!mainActive) return;
+
+            if (mains.length === 0) {
+                gestePrecedent = 'aucune';
+                texteGeste.textContent = nomsGestes.aucune;
+                return;
+            }
+            const main = mains[0];
+            dessinerMain(main);
+
+            const geste = reconnaitreGeste(main);
+            compteur = (geste === gestePrecedent) ? compteur + 1 : 0;
+            gestePrecedent = geste;
+            texteGeste.textContent = nomsGestes[geste];
+            if (compteur < IMAGES_STABLES) return;
+
+            if (geste === 'ouverte') {
+                // joystick : centre de la paume par rapport au centre de l'image
+                const k = main.keypoints;
+                const cx = (k[0].x + k[5].x + k[9].x + k[13].x + k[17].x) / 5;
+                const cy = (k[0].y + k[5].y + k[9].y + k[13].y + k[17].y) / 5;
+                // l'image est affichee en miroir : on inverse x
+                let dx = 0.5 - cx / video.videoWidth;
+                let dy = cy / video.videoHeight - 0.5;
+                const zoneMorte = 0.12;
+                dx = Math.abs(dx) < zoneMorte ? 0 : dx - Math.sign(dx) * zoneMorte;
+                dy = Math.abs(dy) < zoneMorte ? 0 : dy - Math.sign(dy) * zoneMorte;
+                if (dx !== 0 || dy !== 0) carte.panBy([dx * 60, dy * 60], { animate: false });
+                dessinerJoystick(cx, cy);
+                return;
+            }
+
+            const maintenant = performance.now();
+            if (maintenant - derniereAction < PAUSE_ACTION) return;
+            if (geste === 'pince') actions.zoomPlus();
+            else if (geste === 'poing') actions.zoomMoins();
+            else if (geste === 'index') actions.lieux();
+            else if (geste === 'victoire') actions.maPosition();
+            else return;
+            derniereAction = maintenant;
+        }
+        requestAnimationFrame(boucle);
+
+        function dessinerMain(main) {
+            const k = main.keypoints;
+            ctx.strokeStyle = '#4fd1ff';
+            ctx.lineWidth = 4;
+            liaisons.forEach(function (l) {
+                ctx.beginPath();
+                ctx.moveTo(k[l[0]].x, k[l[0]].y);
+                ctx.lineTo(k[l[1]].x, k[l[1]].y);
+                ctx.stroke();
+            });
+            k.forEach(function (p, i) {
+                ctx.fillStyle = (i === 4 || i === 8) ? '#ffcc00' : '#ffffff';
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 6, 0, 2 * Math.PI);
+                ctx.fill();
+            });
+        }
+
+        function dessinerJoystick(x, y) {
+            // zone morte au centre + fleche vers la paume
+            ctx.strokeStyle = 'rgba(255,255,255,.6)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(canvas.width * 0.38, canvas.height * 0.38, canvas.width * 0.24, canvas.height * 0.24);
+            ctx.strokeStyle = '#ffcc00';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(canvas.width / 2, canvas.height / 2);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+        }
+
+        // au demarrage : on essaie de centrer sur l'utilisateur (sans bloquer si refus)
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(function (pos) {
+                maPosition = [pos.coords.latitude, pos.coords.longitude];
+                carte.setView(maPosition, 15);
+                marqueurMoi = L.circleMarker(maPosition, { radius: 9, color: '#fff', weight: 3, fillColor: '#2d6cdf', fillOpacity: 1 })
+                    .addTo(carte).bindPopup('Vous êtes ici');
+            }, function () { /* on reste sur Nice */ });
+        }
+    </script>
+</body>
+</html>
