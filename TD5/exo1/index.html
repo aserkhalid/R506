@@ -25,7 +25,13 @@
         #webcam { top: 70px; right: 10px; width: 240px; padding: 6px; display: none; }
         #webcam .cadre { position: relative; width: 240px; height: 180px; }
         #webcam video, #webcam canvas { position: absolute; inset: 0; width: 100%; height: 100%;
-                                        transform: scaleX(-1); border-radius: 8px; }
+                                        transform: scaleX(-1); border-radius: 8px;
+                                        object-fit: contain; /* video et squelette alignes, meme en portrait */ }
+        @media (max-width: 600px) {
+            #webcam { top: auto; bottom: 30px; left: 50%; right: auto; transform: translateX(-50%); width: 170px; }
+            #webcam .cadre { width: 160px; height: 120px; }
+            #haut h1 { display: none; }
+        }
         #geste { text-align: center; font-size: 15px; margin-top: 4px; }
         #aide { bottom: 20px; left: 10px; max-width: 290px; font-size: 13px; line-height: 1.45; }
         #aide h2 { font-size: 14px; margin: 0 0 4px; }
@@ -294,14 +300,35 @@
                     aide.style.display = 'none'; // l'aide ne doit pas cacher la webcam
                     texteGeste.textContent = 'Chargement du modèle IA...';
                     if (handPose) return demarrerDetection();
-                    handPose = ml5.handPose({ maxHands: 1 }, demarrerDetection);
+                    return chargerHandPose(1).then(function (m) { handPose = m; demarrerDetection(); });
                 })
                 .catch(function (err) {
                     console.error(err);
-                    texteGeste.textContent = 'Caméra inaccessible (HTTPS ?)';
+                    // message precis : camera absente, refusee, ou IA qui ne charge pas
+                    texteGeste.textContent = err.name === 'NotFoundError' ? 'Aucune caméra trouvée'
+                        : err.name === 'NotAllowedError' ? 'Caméra refusée : autorisez-la dans le navigateur'
+                        : 'Erreur : ' + (err.message || err.name);
                     btnMain.disabled = false;
                 });
         };
+
+// charge handPose avec le moteur MediaPipe "lite" : 7x plus rapide et il marche sur telephone
+        // (le moteur par defaut utilise WebGPU, souvent bloque ou bugge sur mobile et PC d'ecole :
+        // le modele se charge mais ne trouve jamais de main). Secours : tfjs + WebGL.
+        async function chargerHandPose(maxHands) {
+            try { await ml5.tf.setBackend('webgl'); await ml5.tf.ready(); } catch (e) { console.warn(e); }
+            const charger = function (options) {
+                return Promise.race([
+                    new Promise(function (ok) { const m = ml5.handPose(options, function () { ok(m); }); }),
+                    new Promise(function (ok, ko) { setTimeout(function () { ko(new Error('chargement trop long')); }, 25000); })
+                ]);
+            };
+            try { return await charger({ maxHands: maxHands, runtime: 'mediapipe', modelType: 'lite' }); }
+            catch (e) { console.warn('MediaPipe indisponible, secours tfjs', e); return await charger({ maxHands: maxHands, modelType: 'lite' }); }
+        }
+
+        let imagesIA = 0, imagesParSeconde = 0;
+        setInterval(function () { imagesParSeconde = imagesIA; imagesIA = 0; }, 1000);
 
         function demarrerDetection() {
             mainActive = true;
@@ -309,7 +336,7 @@
             btnMain.classList.add('actif');
             btnMain.textContent = '✋ Stop main';
             texteGeste.textContent = 'Montrez votre main 🖐️';
-            handPose.detectStart(video, function (resultats) { mains = resultats; });
+            handPose.detectStart(video, function (resultats) { mains = resultats; imagesIA++; });
         }
 
         function arreterMain() {
@@ -361,7 +388,8 @@
 
             if (mains.length === 0) {
                 gestePrecedent = 'aucune';
-                texteGeste.textContent = nomsGestes.aucune;
+                // on affiche la vitesse de l'IA : si 0 img/s, l'IA ne tourne pas du tout
+                texteGeste.textContent = nomsGestes.aucune + ' (IA ' + imagesParSeconde + ' img/s)';
                 return;
             }
             const main = mains[0];

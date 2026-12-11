@@ -84,9 +84,24 @@ function detecter(modele, entree) {
     return new Promise(function (ok) { modele.detect(entree, ok); });
 }
 
+// charge handPose avec le moteur MediaPipe "lite" : 7x plus rapide et il marche sur telephone
+// (le moteur par defaut utilise WebGPU, souvent bloque ou bugge sur mobile et PC d'ecole :
+// le modele se charge mais ne trouve jamais de main). Secours : tfjs + WebGL.
+async function chargerHandPose(maxHands) {
+    try { await ml5.tf.setBackend('webgl'); await ml5.tf.ready(); } catch (e) { console.warn(e); }
+    const charger = function (options) {
+        return Promise.race([
+            new Promise(function (ok) { const m = ml5.handPose(options, function () { ok(m); }); }),
+            new Promise(function (ok, ko) { setTimeout(function () { ko(new Error('chargement trop long')); }, 25000); })
+        ]);
+    };
+    try { return await charger({ maxHands: maxHands, runtime: 'mediapipe', modelType: 'lite' }); }
+    catch (e) { console.warn('MediaPipe indisponible, secours tfjs', e); return await charger({ maxHands: maxHands, modelType: 'lite' }); }
+}
+
 async function chargerIA() {
     statut('🧠 Chargement de l\'IA des mains...');
-    handPose = await new Promise(function (ok) { const m = ml5.handPose({ maxHands: 2 }, function () { ok(m); }); });
+    handPose = await chargerHandPose(2);
     statut('🧠 Chargement de l\'IA silhouette...');
     segmenteur = await new Promise(function (ok) { const m = ml5.bodySegmentation('SelfieSegmentation', { maskType: 'person' }, function () { ok(m); }); });
     statut('✅ IA prête : faites des sceaux !');
@@ -632,6 +647,7 @@ async function demarrer(src, w, h) {
     $('accueil').style.display = 'none';
     $('interface').style.display = 'block';
     construirePanneau();
+    if (innerWidth < 800) $('panneau').classList.add('replie'); // telephone : on garde l'ecran libre
     requestAnimationFrame(rendu);
     try {
         await chargerIA();

@@ -171,9 +171,12 @@
         // ------------------------------------------------------------------
         // 1) le modele d'IA (ml5 + MobileNet, entraine sur ImageNet)
         // ------------------------------------------------------------------
-        classifieur = ml5.imageClassifier('MobileNet', function () {
-            etapes.innerHTML = '';
-            etape('Modèle MobileNet chargé ✔', 'ok');
+        // WebGL plutot que WebGPU (WebGPU est souvent bugge sur telephone : aucun resultat)
+        ml5.tf.setBackend('webgl').catch(console.warn).then(function () {
+            classifieur = ml5.imageClassifier('MobileNet', function () {
+                etapes.innerHTML = '';
+                etape('Modèle MobileNet chargé ✔', 'ok');
+            });
         });
 
         function classer(element) {

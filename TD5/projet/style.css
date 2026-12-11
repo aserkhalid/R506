@@ -1,7 +1,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
              font-family: system-ui, "Segoe UI", sans-serif; }
-#video { display: none; }
+/* pas display:none : sur iPhone une video cachee ne se met plus a jour (l'IA verrait une image figee) */
+#video { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
 #scene, #scene canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #c3d, #fx { pointer-events: none; }
 a { color: #9cf; }
@@ -90,6 +91,8 @@ button:hover { filter: brightness(1.15); }
 #texteTeleport { padding: 8px 12px; font-size: 14px; line-height: 1.4; }
 
 @media (max-width: 800px) {
+    #fps { display: none; }
+    #haut { right: 60px; font-size: 12px; }
     #panneau { width: 260px; }
     #panneau.replie { transform: translateX(240px); }
     #annonce .grand { font-size: 120px; }
