@@ -73,4 +73,11 @@ webcam ─┬─> ml5 handPose (2 mains, 21 points) ─> pose de chaque main ─
 - Chaîne complète avec une fausse webcam montrant 2 mains ouvertes : sceau « Oiseau » reconnu.
 - Bug trouvé puis corrigé : ml5 lit `video.width`/`video.height` (0 par défaut) ⇒ aucune main détectée.
   Ce bug touchait aussi l'exo 1.
-- Pas testé : vraie webcam avec de vraies mains (le navigateur de test n'a pas de caméra).
+- Bug téléphone : le moteur par défaut de ml5 (WebGPU) ne trouvait aucune main sur mobile ⇒ moteur **MediaPipe lite**
+  (10× plus rapide), secours tfjs + WebGL. Sur iPhone la vidéo cachée était figée ⇒ vidéo gardée visible (2 px).
+- ✅ Testé sur un vrai téléphone avec de vraies mains : ça marche.
+
+## Utilisation sur téléphone
+- Posez le téléphone (caméra avant) contre un objet, les deux mains libres et visibles, à 30-50 cm, bonne lumière.
+- Le panneau des techniques est replié : bouton ☰ en haut à droite. Cochez **Mode facile** pour commencer.
+- Si une ancienne version s'affiche : ajoutez `?v=2` à la fin de l'adresse.

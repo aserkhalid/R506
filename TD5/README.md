@@ -20,6 +20,33 @@ J'ai aussi fait les **3 sujets proposés** dans le cours, chacun autour de géol
 
 ---
 
+## Mode d'emploi (téléphone ou PC)
+
+Site : **https://aserkhalid.github.io/R506/** (rubrique TD5). Testé sur téléphone ✅.
+Si une ancienne version s'affiche, ajoutez `?v=2` à la fin de l'adresse (cache du navigateur).
+
+**Shinobi Cam** ([projet](projet/index.html))
+1. « 📷 Démarrer la caméra » puis autorisez la caméra (ou « Mode démo » sans caméra).
+2. Posez le téléphone contre un objet : les **deux mains** doivent être visibles et séparées, à 30-50 cm, bonne lumière.
+3. Pour commencer, cochez **Mode facile** (panneau ☰) : 1 sceau = 1 technique. Ensuite enchaînez les vrais combos.
+4. Astuce invisibilité : touche `B` (sur PC), sortez de l'image 3 s, le fond est mémorisé.
+   Détail des sceaux et combos : [projet/README.md](projet/README.md).
+
+**Exo 1 : carte à la main**
+1. « ✋ Activer la main », autorisez la caméra, montrez une main paume vers l'écran.
+2. 🖐️ main ouverte : déplacer (la main loin du centre = la carte va dans cette direction) ·
+   🤏 pincer : zoom + · ✊ poing : zoom − · ☝️ index : lieux Wikipédia · ✌️ : ma position.
+3. « 🎤 Activer la voix » (Chrome) : « va à Paris », « zoom », « satellite »... ou tapez la commande.
+4. Si « Aucune main (IA 0 img/s) » s'affiche : l'IA ne tourne pas, rechargez la page.
+
+**Exo 2 : boussole 3D** : « Démarrer », autorisez caméra + position + mouvement (iPhone le demande à part),
+pointez le téléphone autour de vous. Touchez une étiquette ⇒ « Me guider ». Sur PC : glissez la souris.
+
+**Exo 3 : reconnaissance de lieu** : caméra, photo, ou un des exemples ; la position vient du GPS
+ou d'une ville tapée.
+
+---
+
 ## Les 3 façons d'utiliser l'IA (cours) appliquées ici
 
 ### 1. Prompting
@@ -94,6 +121,9 @@ C'est la partie « faites-le débugger » du cours : chaque bug a été vu en te
 | 2 | parfois 0 lieu | requête Wikipédia qui échoue de temps en temps | nouvel essai automatique |
 | 3 | Mont-Saint-Michel ⇒ « Hôtel du Mouton Blanc » | mot-clé « hôtel » trop large, puis « (Le Mont-Saint-Michel) » dans les titres | mots-clés corrigés, parenthèses ignorées, bonus de célébrité |
 | 3 | la même photo de la tour Eiffel donne « stupa » | MobileNet hésite d'une fois à l'autre | on garde **tous** les types du top 5 et le GPS choisit |
+| 1 | « Aucune main » avec la vraie webcam | ml5 lit `video.width`/`video.height`, qui valent 0 par défaut : il analysait une image vide | fixer la taille de la vidéo avant la détection |
+| 1, projet | toujours « Aucune main » **sur téléphone** | le moteur par défaut (WebGPU) se charge mais ne trouve rien sur mobile, et il est lent (~4 img/s) | moteur **MediaPipe lite** (42 img/s, marche sur téléphone), secours tfjs + WebGL |
+| projet | image figée sur iPhone | une `<video>` en `display:none` n'est plus mise à jour sur iPhone | vidéo gardée « visible » (2 px, transparente) |
 
 ---
 
