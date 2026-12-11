@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+    <title>TD5 exo2 - Boussole 3D intelligente</title>
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+        /* la video de la camera est derriere le canvas 3D transparent */
+        #video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        canvas { position: fixed; inset: 0; touch-action: none; }
+        .panneau { position: fixed; z-index: 10; background: rgba(15, 20, 30, .82); color: #fff;
+                   border-radius: 12px; padding: 8px 12px; }
+        #haut { top: 8px; left: 8px; right: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+        #haut a { color: #9cf; }
+        #cible { flex: 1; min-width: 150px; padding: 8px; border-radius: 8px; border: 0; font-size: 14px; }
+        button { background: #2d6cdf; color: #fff; border: 0; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer; }
+        button.actif { background: #e0424a; }
+        #cap { top: 62px; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: bold; text-align: center; }
+        #cap small { display: block; font-size: 12px; font-weight: normal; opacity: .85; }
+        #info { bottom: 8px; left: 8px; font-size: 13px; line-height: 1.4; max-width: 60%; }
+        #guide { bottom: 8px; right: 8px; font-size: 14px; display: none; text-align: right; }
+        #fiche { bottom: 70px; left: 50%; transform: translateX(-50%); width: min(92vw, 360px); display: none; }
+        #fiche img { width: 100%; max-height: 160px; object-fit: cover; border-radius: 8px; }
+        #fiche h3 { margin: 6px 0 2px; }
+        #fiche a { color: #9cf; }
+        #fiche .boutons { display: flex; gap: 6px; margin-top: 6px; }
+        #demarrer { position: fixed; z-index: 20; inset: 0; display: flex; flex-direction: column; align-items: center;
+                    justify-content: center; gap: 14px; background: linear-gradient(#0c1f3d, #16324f); color: #fff; text-align: center; padding: 20px; }
+        #demarrer h1 { margin: 0; }
+        #demarrer p { max-width: 420px; opacity: .9; }
+        #demarrer button { font-size: 18px; padding: 14px 28px; }
+    </style>
+</head>
+<body>
+    <video id="video" autoplay playsinline muted></video>
+
+    <div id="demarrer">
+        <h1>🧭 Boussole 3D intelligente</h1>
+        <p>Pointez votre téléphone autour de vous : la boussole 3D, les lieux Wikipédia, le soleil
+           et une flèche de guidage apparaissent par-dessus la caméra.</p>
+        <button id="btnStart">Démarrer</button>
+        <p><small>Sur PC : glissez la souris pour regarder autour (position simulée si pas de GPS).</small></p>
+        <a href="../../index.html" style="color:#9cf">Retour</a>
+    </div>
+
+    <div id="haut" class="panneau">
+        <a href="../../index.html">Retour</a>
+        <input id="cible" placeholder="Guide-moi vers... (ex : gare, tour Eiffel, plage)">
+        <button id="btnVoix">🎤</button>
+    </div>
+    <div id="cap" class="panneau">---°<small>Cap</small></div>
+    <div id="info" class="panneau">Initialisation...</div>
+    <div id="guide" class="panneau"></div>
+    <div id="fiche" class="panneau"></div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.170.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // ------------------------------------------------------------------
+        // repere de la scene : camera en (0,0,0), x = est, -z = nord, y = haut
+        // ------------------------------------------------------------------
+        const HAUTEUR_YEUX = 1.6;
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(63, innerWidth / innerHeight, 0.05, 500);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+        renderer.setSize(innerWidth, innerHeight);
+        document.body.appendChild(renderer.domElement);
+        scene.add(new THREE.AmbientLight(0xffffff, 1.2));
+        const soleilLumiere = new THREE.DirectionalLight(0xffffff, 1.5);
+        scene.add(soleilLumiere);
+
+        const infoDiv = document.getElementById('info');
+        const capDiv = document.getElementById('cap');
+        const guideDiv = document.getElementById('guide');
+        const fiche = document.getElementById('fiche');
+
+        // position (cap en degres depuis le nord, sens horaire) -> point 3D
+        function versPoint(cap, rayon, y) {
+            const a = cap * Math.PI / 180;
+            return new THREE.Vector3(Math.sin(a) * rayon, y, -Math.cos(a) * rayon);
+        }
+
+        // texte dessine dans un canvas -> sprite 3D toujours face a la camera
+        function creerEtiquette(lignes, fond, largeur) {
+            const c = document.createElement('canvas');
+            c.width = largeur || 512;
+            c.height = 64 + 44 * (lignes.length - 1);
+            const g = c.getContext('2d');
+            g.fillStyle = fond || 'rgba(15,20,30,0.85)';
+            g.beginPath();
+            g.roundRect(0, 0, c.width, c.height, 24);
+            g.fill();
+            g.fillStyle = '#fff';
+            g.textAlign = 'center';
+            lignes.forEach(function (l, i) {
+                g.font = (i === 0 ? 'bold 40px' : '32px') + ' system-ui, sans-serif';
+                g.fillText(l, c.width / 2, 46 + i * 44, c.width - 20);
+            });
+            const texture = new THREE.CanvasTexture(c);
+            texture.colorSpace = THREE.SRGBColorSpace;
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true }));
+            sprite.scale.set(c.width / c.height, 1, 1);
+            sprite.renderOrder = 10;
+            return sprite;
+        }
+
+        // ------------------------------------------------------------------
+        // 1) la boussole 3D posee au sol
+        // ------------------------------------------------------------------
+        const boussole = new THREE.Group();
+        boussole.position.y = -HAUTEUR_YEUX;
+        scene.add(boussole);
+
+        const anneau = new THREE.Mesh(new THREE.RingGeometry(3.3, 3.45, 96),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
+        anneau.rotation.x = -Math.PI / 2;
+        boussole.add(anneau);
+
+        // graduations tous les 10 degres (plus longues tous les 30)
+        for (let cap = 0; cap < 360; cap += 10) {
+            const longue = cap % 30 === 0;
+            const trait = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.01, longue ? 0.35 : 0.18),
+                new THREE.MeshBasicMaterial({ color: cap === 0 ? 0xff3b3b : 0xffffff }));
+            trait.position.copy(versPoint(cap, 3.3 - (longue ? 0.18 : 0.09), 0));
+            trait.rotation.y = -cap * Math.PI / 180;
+            boussole.add(trait);
+        }
+
+        // lettres des points cardinaux
+        const cardinaux = [['N', 0], ['NE', 45], ['E', 90], ['SE', 135], ['S', 180], ['SO', 225], ['O', 270], ['NO', 315]];
+        cardinaux.forEach(function (p) {
+            const nord = p[0] === 'N';
+            const lettre = creerEtiquette([p[0]], nord ? 'rgba(220,40,40,0.9)' : 'rgba(15,20,30,0.75)', 160);
+            const taille = p[0].length === 1 ? 0.45 : 0.3;
+            lettre.scale.multiplyScalar(taille);
+            lettre.position.copy(versPoint(p[1], 4, 0.25));
+            boussole.add(lettre);
+        });
+
+        // aiguille 3D au centre de la boussole (rouge = nord)
+        const aiguille = new THREE.Group();
+        const pointeNord = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.6, 4), new THREE.MeshStandardMaterial({ color: 0xe53935 }));
+        pointeNord.rotation.x = -Math.PI / 2;
+        pointeNord.position.z = -0.8;
+        const pointeSud = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.6, 4), new THREE.MeshStandardMaterial({ color: 0xeeeeee }));
+        pointeSud.rotation.x = Math.PI / 2;
+        pointeSud.position.z = 0.8;
+        aiguille.add(pointeNord, pointeSud);
+        aiguille.position.y = 0.15;
+        boussole.add(aiguille);
+
+        // grille du sol (seulement sans camera)
+        const grille = new THREE.GridHelper(200, 100, 0x335577, 0x223344);
+        grille.position.y = -HAUTEUR_YEUX - 0.01;
+        scene.add(grille);
+
+        // ------------------------------------------------------------------
+        // 2) le soleil a sa vraie position (calcul astronomique simplifie)
+        // ------------------------------------------------------------------
+        function positionSoleil(date, lat, lon) {
+            const rad = Math.PI / 180;
+            const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0; // jours depuis J2000
+            const L = (280.460 + 0.9856474 * n) % 360;
+            const g = ((357.528 + 0.9856003 * n) % 360) * rad;
+            const lambda = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad;
+            const eps = (23.439 - 0.0000004 * n) * rad;
+            const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
+            const dec = Math.asin(Math.sin(eps) * Math.sin(lambda));
+            const tsg = (18.697374558 + 24.06570982441908 * n) % 24; // temps sideral (heures)
+            const H = (tsg * 15 + lon) * rad - ra; // angle horaire
+            const phi = lat * rad;
+            const hauteur = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+            const azimut = Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(H));
+            return { azimut: (azimut / rad + 360) % 360, hauteur: hauteur / rad };
+        }
+
+        const soleil = new THREE.Group();
+        soleil.add(new THREE.Mesh(new THREE.SphereGeometry(4, 32, 16), new THREE.MeshBasicMaterial({ color: 0xffd54f })));
+        soleil.add(new THREE.Mesh(new THREE.SphereGeometry(6, 32, 16),
+            new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.25 })));
+        const etiquetteSoleil = creerEtiquette(['☀️ Soleil'], 'rgba(200,120,0,0.85)', 320);
+        etiquetteSoleil.scale.multiplyScalar(5);
+        etiquetteSoleil.position.y = -9;
+        soleil.add(etiquetteSoleil);
+        scene.add(soleil);
+        let texteSoleil = '';
+
+        function majSoleil() {
+            if (!position) return;
+            const s = positionSoleil(new Date(), position.lat, position.lon);
+            const dir = versPoint(s.azimut, Math.cos(s.hauteur * Math.PI / 180), Math.sin(s.hauteur * Math.PI / 180));
+            soleil.position.copy(dir.clone().multiplyScalar(150));
+            soleilLumiere.position.copy(dir);
+            soleil.visible = s.hauteur > -2;
+            texteSoleil = s.hauteur > 0
+                ? '☀️ Soleil : ' + Math.round(s.azimut) + '° (' + nomCap(s.azimut) + '), ' + Math.round(s.hauteur) + '° de haut'
+                : '🌙 Soleil couché (' + Math.round(s.hauteur) + '°)';
+        }
+
+        // ------------------------------------------------------------------
+        // 3) GPS + calculs de distance / cap entre deux points
+        // ------------------------------------------------------------------
+        let position = null;
+        let simule = false;
+        const POSITION_SIMULEE = { lat: 43.6975, lon: 7.2707 }; // place Massena, Nice
+
+        function distanceM(a, b) { // formule de haversine
+            const R = 6371000, rad = Math.PI / 180;
+            const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+            const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+            return 2 * R * Math.asin(Math.sqrt(h));
+        }
+        function capVers(a, b) { // cap initial de a vers b, en degres depuis le nord
+            const rad = Math.PI / 180;
+            const y = Math.sin((b.lon - a.lon) * rad) * Math.cos(b.lat * rad);
+            const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos((b.lon - a.lon) * rad);
+            return (Math.atan2(y, x) / rad + 360) % 360;
+        }
+        function nomCap(c) { return ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'][Math.round(c / 45) % 8]; }
+        function texteDistance(d) { return d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'; }
+
+        let dernierChargement = null;
+        function nouvellePosition(lat, lon, precision) {
+            position = { lat: lat, lon: lon, precision: precision };
+            majSoleil();
+            // on recharge les lieux seulement si on a bouge de plus de 300 m
+            if (!dernierChargement || distanceM(dernierChargement, position) > 300) {
+                dernierChargement = { lat: lat, lon: lon };
+                chargerLieux();
+            }
+            placerLieux();
+            majCible();
+        }
+
+        function demarrerGPS() {
+            const simuler = function () {
+                simule = true;
+                nouvellePosition(POSITION_SIMULEE.lat, POSITION_SIMULEE.lon, 0);
+            };
+            if (!navigator.geolocation) { simuler(); return; }
+            navigator.geolocation.watchPosition(function (p) {
+                simule = false;
+                nouvellePosition(p.coords.latitude, p.coords.longitude, p.coords.accuracy);
+            }, function () { if (!position) simuler(); }, { enableHighAccuracy: true, timeout: 8000 });
+            // si le GPS ne repond pas, on simule pour pouvoir tester
+            setTimeout(function () { if (!position) simuler(); }, 8000);
+        }
+
+        // ------------------------------------------------------------------
+        // 4) lieux Wikipedia autour de moi, places dans la bonne direction
+        // ------------------------------------------------------------------
+        let lieux = [];
+        const groupeLieux = new THREE.Group();
+        scene.add(groupeLieux);
+
+        function chargerLieux() {
+            const url = 'https://fr.wikipedia.org/w/api.php?action=query&format=json&origin=*' +
+                '&generator=geosearch&ggscoord=' + position.lat + '|' + position.lon + '&ggsradius=10000&ggslimit=30' +
+                '&prop=coordinates|pageimages|description&colimit=max&piprop=thumbnail&pithumbsize=400';
+            fetch(url).then(function (r) { return r.json(); }).then(function (data) {
+                groupeLieux.clear();
+                lieux = [];
+                const pages = data.query ? Object.values(data.query.pages) : [];
+                pages.forEach(function (p) {
+                    if (!p.coordinates) return;
+                    lieux.push({
+                        titre: p.title, description: p.description || '', pageid: p.pageid,
+                        image: p.thumbnail ? p.thumbnail.source : null,
+                        lat: p.coordinates[0].lat, lon: p.coordinates[0].lon
+                    });
+                });
+                lieux.forEach(function (l) {
+                    l.objet = new THREE.Group();
+                    l.etiquette = creerEtiquette([l.titre, '...'], 'rgba(20,60,120,0.85)');
+                    l.etiquette.userData.lieu = l;
+                    l.objet.add(l.etiquette);
+                    // petite tige qui descend vers le sol
+                    l.tige = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 6),
+                        new THREE.MeshBasicMaterial({ color: 0x9cf, transparent: true, opacity: 0.6 }));
+                    l.objet.add(l.tige);
+                    groupeLieux.add(l.objet);
+                });
+                placerLieux();
+            }).catch(function () {
+                // erreur reseau : on reessaie dans 3 s
+                setTimeout(chargerLieux, 3000);
+            });
+        }
+
+        function placerLieux() {
+            if (!position) return;
+            lieux.forEach(function (l) {
+                l.distance = distanceM(position, l);
+                l.cap = capVers(position, l);
+            });
+            // les plus proches en bas, les plus loin en haut : evite que tout se chevauche
+            lieux.slice().sort(function (a, b) { return a.distance - b.distance; }).forEach(function (l, i) {
+                // distance reelle compressee (log) pour que tout reste visible entre 10 et 60 unites
+                const r = 10 + 14 * Math.log10(1 + l.distance / 100);
+                const y = -0.5 + (i % 6) * 0.9 * (r / 12);
+                l.objet.position.copy(versPoint(l.cap, r, y));
+                const echelle = r * 0.055;
+                l.etiquette.scale.set(echelle * l.etiquette.scale.x / l.etiquette.scale.y, echelle, 1);
+                // mise a jour du texte de distance
+                const nouveau = creerEtiquette([l.titre, '📍 ' + texteDistance(l.distance) + ' · ' + nomCap(l.cap)],
+                    cible && cible.titre === l.titre ? 'rgba(200,40,60,0.9)' : 'rgba(20,60,120,0.85)');
+                l.etiquette.material.map.dispose();
+                l.etiquette.material.map = nouveau.material.map;
+                const hauteurTige = y + HAUTEUR_YEUX;
+                l.tige.scale.y = hauteurTige;
+                l.tige.position.y = -hauteurTige / 2 - echelle / 2;
+            });
+        }
+
+        // ------------------------------------------------------------------
+        // 5) guidage : une fleche 3D qui pointe vers la cible choisie
+        // ------------------------------------------------------------------
+        let cible = null;
+        const fleche = new THREE.Group();
+        const corps = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0x00e676, emissive: 0x004d20 }));
+        corps.rotation.x = -Math.PI / 2;
+        corps.position.z = 0.1;
+        const pointe = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.35, 16), new THREE.MeshStandardMaterial({ color: 0x00e676, emissive: 0x004d20 }));
+        pointe.rotation.x = -Math.PI / 2;
+        pointe.position.z = -0.3;
+        fleche.add(corps, pointe);
+        fleche.visible = false;
+        scene.add(fleche);
+
+        // colonne lumineuse sur la cible, visible de loin
+        const balise = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 60, 16, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0x00e676, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+        balise.visible = false;
+        scene.add(balise);
+
+        function choisirCible(c) {
+            cible = c;
+            fleche.visible = balise.visible = true;
+            guideDiv.style.display = 'block';
+            parler('Je vous guide vers ' + c.titre);
+            placerLieux();
+            majCible();
+        }
+
+        function majCible() {
+            if (!cible || !position) return;
+            cible.distance = distanceM(position, cible);
+            cible.cap = capVers(position, cible);
+            const r = 10 + 14 * Math.log10(1 + cible.distance / 100);
+            balise.position.copy(versPoint(cible.cap, r * 1.05, 30 - HAUTEUR_YEUX));
+            guideDiv.innerHTML = '🎯 <b>' + cible.titre + '</b><br>' + texteDistance(cible.distance) +
+                ' · cap ' + Math.round(cible.cap) + '° (' + nomCap(cible.cap) + ')';
+            if (cible.distance < 30 && !cible.arrive) { cible.arrive = true; parler('Vous êtes arrivé à ' + cible.titre); }
+        }
+
+        // recherche d'une cible tapee ou dictee : d'abord dans les lieux Wikipedia, sinon Nominatim
+        function chercherCible(texte) {
+            const t = normaliser(texte).replace(/^(guide[- ]moi|emmene[- ]moi|va|aller|direction|ou est|ou se trouve)\s+(vers |a |au |a la |la |le |les )?/, '');
+            if (t === '') return;
+            const trouve = lieux.find(function (l) { return normaliser(l.titre).includes(t); });
+            if (trouve) { choisirCible(trouve); return; }
+            infoDiv.textContent = 'Recherche de « ' + t + ' »...';
+            // recherche limitee autour de moi (viewbox de ~20 km)
+            const d = 0.15;
+            fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fr&q=' + encodeURIComponent(t) +
+                '&viewbox=' + (position.lon - d) + ',' + (position.lat + d) + ',' + (position.lon + d) + ',' + (position.lat - d))
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    if (data.length === 0) { parler('Je ne trouve pas ' + t); return; }
+                    choisirCible({ titre: data[0].display_name.split(',')[0], lat: +data[0].lat, lon: +data[0].lon });
+                })
+                .catch(function () { parler('Erreur de recherche'); });
+        }
+
+        function normaliser(t) { return t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim(); }
+
+        function parler(texte) {
+            infoDiv.textContent = texte;
+            if (!('speechSynthesis' in window)) return;
+            speechSynthesis.cancel();
+            const p = new SpeechSynthesisUtterance(texte);
+            p.lang = 'fr-FR';
+            speechSynthesis.speak(p);
+        }
+
+        const champ = document.getElementById('cible');
+        champ.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { chercherCible(champ.value); champ.blur(); }
+        });
+
+        // commande vocale : "guide-moi vers la gare", "ou est le nord", "ou est le soleil"
+        const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const btnVoix = document.getElementById('btnVoix');
+        if (!Reco) btnVoix.style.display = 'none';
+        btnVoix.onclick = function () {
+            const reco = new Reco();
+            reco.lang = 'fr-FR';
+            btnVoix.classList.add('actif');
+            reco.onresult = function (e) {
+                const phrase = e.results[0][0].transcript;
+                champ.value = phrase;
+                const t = normaliser(phrase);
+                if (t.includes('nord')) choisirCible({ titre: 'Nord', lat: position.lat + 1, lon: position.lon });
+                else if (t.includes('soleil')) parler(texteSoleil);
+                else chercherCible(phrase);
+            };
+            reco.onend = function () { btnVoix.classList.remove('actif'); };
+            reco.start();
+        };
+
+        // ------------------------------------------------------------------
+        // 6) orientation du telephone -> orientation de la camera 3D
+        // ------------------------------------------------------------------
+        // meme calcul que l'ancien DeviceOrientationControls de three.js
+        const euler = new THREE.Euler();
+        const q0 = new THREE.Quaternion();
+        const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -90 deg autour de x
+        const zee = new THREE.Vector3(0, 0, 1);
+        const cibleQuat = new THREE.Quaternion();
+        let orientationOK = false;
+        let decalageIOS = null;
+
+        function majOrientation(alpha, beta, gamma) {
+            const rad = Math.PI / 180;
+            const ecran = (screen.orientation ? screen.orientation.angle : window.orientation || 0) * rad;
+            euler.set(beta * rad, alpha * rad, -gamma * rad, 'YXZ');
+            cibleQuat.setFromEuler(euler).multiply(q1).multiply(q0.setFromAxisAngle(zee, -ecran));
+            orientationOK = true;
+        }
+
+        function ecouterOrientation() {
+            // android : alpha absolu (0 = nord)
+            window.addEventListener('deviceorientationabsolute', function (e) {
+                if (e.alpha !== null) majOrientation(e.alpha, e.beta, e.gamma);
+            }, true);
+            // iPhone : alpha relatif, on le recale avec webkitCompassHeading
+            window.addEventListener('deviceorientation', function (e) {
+                if (e.webkitCompassHeading === undefined || e.alpha === null) return;
+                const d = (360 - e.webkitCompassHeading) - e.alpha;
+                decalageIOS = decalageIOS === null ? d : decalageIOS + 0.1 * (((d - decalageIOS + 540) % 360) - 180);
+                majOrientation(e.alpha + decalageIOS, e.beta, e.gamma);
+            }, true);
+        }
+
+        // mode PC : la souris (ou le doigt) fait tourner la vue
+        let lacet = 0, tangage = 0, glisse = null;
+        renderer.domElement.addEventListener('pointerdown', function (e) { glisse = { x: e.clientX, y: e.clientY, bouge: false }; });
+        addEventListener('pointermove', function (e) {
+            if (!glisse || orientationOK) return;
+            const dx = e.clientX - glisse.x, dy = e.clientY - glisse.y;
+            if (Math.abs(dx) + Math.abs(dy) > 3) glisse.bouge = true;
+            // on "attrape" le decor comme dans Street View
+            lacet -= dx * 0.004;
+            tangage = Math.max(-1.4, Math.min(1.4, tangage - dy * 0.004));
+            glisse.x = e.clientX;
+            glisse.y = e.clientY;
+        });
+        addEventListener('pointerup', function (e) {
+            if (glisse && !glisse.bouge) clic(e);
+            glisse = null;
+        });
+
+        // clic / tap sur une etiquette -> fiche du lieu
+        const raycaster = new THREE.Raycaster();
+        function clic(e) {
+            const souris = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
+            raycaster.setFromCamera(souris, camera);
+            const touches = raycaster.intersectObjects(lieux.map(function (l) { return l.etiquette; }));
+            if (touches.length === 0) { fiche.style.display = 'none'; return; }
+            afficherFiche(touches[0].object.userData.lieu);
+        }
+
+        function afficherFiche(l) {
+            fiche.innerHTML = (l.image ? '<img src="' + l.image + '">' : '') +
+                '<h3>' + l.titre + '</h3>' + l.description + '<br>📍 ' + texteDistance(l.distance) + ' · ' + nomCap(l.cap) +
+                '<div class="boutons"><button id="ficheGuide">🎯 Me guider</button>' +
+                '<a target="_blank" href="https://fr.wikipedia.org/?curid=' + l.pageid + '"><button>Wikipédia</button></a>' +
+                '<button id="ficheFermer">✕</button></div>';
+            fiche.style.display = 'block';
+            document.getElementById('ficheGuide').onclick = function () { choisirCible(l); fiche.style.display = 'none'; };
+            document.getElementById('ficheFermer').onclick = function () { fiche.style.display = 'none'; };
+        }
+
+        // ------------------------------------------------------------------
+        // 7) demarrage : camera arriere + permissions (iPhone) + GPS
+        // ------------------------------------------------------------------
+        document.getElementById('btnStart').onclick = function () {
+            document.getElementById('demarrer').style.display = 'none';
+            // iPhone : il faut demander la permission pour l'orientation
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission().then(function (r) { if (r === 'granted') ecouterOrientation(); }).catch(console.error);
+            } else {
+                ecouterOrientation();
+            }
+            const video = document.getElementById('video');
+            if (navigator.mediaDevices) {
+                navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+                    .then(function (flux) {
+                        video.srcObject = flux;
+                        grille.visible = false; // le vrai sol remplace la grille
+                    })
+                    .catch(function () { scene.background = new THREE.Color(0x0f2540); });
+            } else {
+                scene.background = new THREE.Color(0x0f2540);
+            }
+            demarrerGPS();
+        };
+
+        // ------------------------------------------------------------------
+        // 8) boucle d'animation
+        // ------------------------------------------------------------------
+        const quatPC = new THREE.Quaternion();
+        const avant = new THREE.Vector3();
+        renderer.setAnimationLoop(function (t) {
+            if (orientationOK) {
+                camera.quaternion.slerp(cibleQuat, 0.2); // lissage
+            } else {
+                quatPC.setFromEuler(new THREE.Euler(-tangage, -lacet, 0, 'YXZ'));
+                camera.quaternion.slerp(quatPC, 0.3);
+            }
+
+            // cap = direction ou regarde la camera, projetee a l'horizontale
+            camera.getWorldDirection(avant);
+            const cap = (Math.atan2(avant.x, -avant.z) * 180 / Math.PI + 360) % 360;
+            capDiv.innerHTML = Math.round(cap) + '° ' + nomCap(cap) + '<small>' + (orientationOK ? 'Boussole' : 'Mode PC : glissez pour regarder') + '</small>';
+
+            // la fleche flotte devant la camera et pointe vers la cible (dans le repere du monde)
+            if (cible && cible.cap !== undefined) {
+                fleche.position.copy(camera.position).add(new THREE.Vector3(avant.x, 0, avant.z).normalize().multiplyScalar(2.2));
+                fleche.position.y = -0.45 + Math.sin(t / 300) * 0.05;
+                fleche.rotation.y = -cible.cap * Math.PI / 180;
+                // ecart entre ou je regarde et la cible
+                let ecart = ((cible.cap - cap + 540) % 360) - 180;
+                guideDiv.style.borderLeft = Math.abs(ecart) < 15 ? '6px solid #00e676' : '6px solid #ff9800';
+            }
+            balise.material.opacity = 0.25 + Math.sin(t / 400) * 0.1;
+            aiguille.rotation.y = 0; // l'aiguille reste vers le nord (le monde est deja aligne)
+
+            renderer.render(scene, camera);
+        });
+
+        // texte d'info mis a jour 2 fois par seconde
+        setInterval(function () {
+            if (position) {
+                infoDiv.innerHTML = (simule ? '⚠️ Position simulée (Nice)' : '📡 GPS ± ' + Math.round(position.precision) + ' m') +
+                    '<br>' + position.lat.toFixed(5) + ', ' + position.lon.toFixed(5) +
+                    '<br>📚 ' + lieux.length + ' lieux Wikipédia (touchez une étiquette)<br>' + texteSoleil;
+            }
+        }, 500);
+
+        addEventListener('resize', function () {
+            camera.aspect = innerWidth / innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(innerWidth, innerHeight);
+        });
+    </script>
+</body>
+</html>
