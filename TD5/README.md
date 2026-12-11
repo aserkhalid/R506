@@ -4,7 +4,10 @@ Objectif du cours 5 : faire une application fonctionnelle **avec une IA** (ici C
 en restant le guide : peu de code tapé à la main, l'IA code, débugge et corrige,
 et on vérifie tout ce qu'elle fait.
 
-J'ai fait les **3 sujets proposés** dans le cours, chacun autour de géolocalisation + 3D + IA :
+> 🔥 **Gros projet : [Shinobi Cam](projet/README.md)** : signes de mains devant la webcam
+> (2 IA ml5 en même temps) ⇒ nuée de corbeaux 3D, boule de feu, foudre, clones, sphère d'énergie, téléportation.
+
+J'ai aussi fait les **3 sujets proposés** dans le cours, chacun autour de géolocalisation + 3D + IA :
 
 | Exo | Sujet du cours | Ce que fait l'appli | IA utilisée |
 |---|---|---|---|

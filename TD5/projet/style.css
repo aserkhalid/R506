@@ -1,0 +1,97 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
+             font-family: system-ui, "Segoe UI", sans-serif; }
+#video { display: none; }
+#scene, #scene canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+#c3d, #fx { pointer-events: none; }
+a { color: #9cf; }
+button { background: #d3203f; color: #fff; border: 0; border-radius: 10px; padding: 12px 20px; font-size: 16px;
+         cursor: pointer; font-weight: 600; }
+button.secondaire { background: #2a3550; }
+button:hover { filter: brightness(1.15); }
+
+/* ---------- accueil ---------- */
+#accueil { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+           background: radial-gradient(ellipse at center, #3a0a14 0%, #0a0306 70%); overflow: auto; padding: 20px; }
+#accueil .boite { max-width: 640px; text-align: center; }
+.kanji-titre { font-size: 110px; line-height: 1; color: #ff3355; text-shadow: 0 0 40px #ff335588; font-family: serif; }
+#accueil h1 { font-size: 46px; margin: 4px 0 10px; letter-spacing: 6px; }
+#accueil p { opacity: .9; line-height: 1.5; }
+.grille-sceaux { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 18px 0; }
+.grille-sceaux div { background: #ffffff10; border: 1px solid #ffffff22; border-radius: 10px; padding: 8px 4px; font-size: 20px; }
+.grille-sceaux span { display: block; font-family: serif; font-size: 26px; color: #ff8099; }
+.grille-sceaux small { display: block; font-size: 12px; opacity: .8; }
+.boutons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.erreur { color: #ff8a80; min-height: 1em; }
+.petit { font-size: 13px; opacity: .7 !important; }
+
+/* ---------- interface ---------- */
+#interface { display: none; }
+#haut { position: fixed; top: 10px; left: 10px; z-index: 20; display: flex; gap: 12px; align-items: center;
+        background: #0008; padding: 8px 14px; border-radius: 12px; backdrop-filter: blur(6px); font-size: 14px; }
+#fps { opacity: .6; font-size: 12px; }
+
+#panneau { position: fixed; top: 10px; right: 10px; bottom: 120px; width: 330px; z-index: 20; display: flex;
+           flex-direction: column; transition: transform .3s; }
+#panneau.replie { transform: translateX(300px); }
+#panneau.replie .contenu { opacity: 0; pointer-events: none; }
+#btnPanneau { position: absolute; left: -44px; top: 0; padding: 8px 12px; background: #000a; }
+#panneau .contenu { background: #000a; backdrop-filter: blur(6px); border-radius: 14px; padding: 12px; overflow-y: auto;
+                    transition: opacity .3s; }
+#panneau h2 { font-size: 14px; margin: 4px 0 8px; color: #ff8099; text-transform: uppercase; letter-spacing: 1px; }
+#panneau h2 small { text-transform: none; color: #aaa; letter-spacing: 0; }
+#listeSceaux { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.sceau { background: #ffffff10; border-radius: 8px; padding: 5px; font-size: 12px; text-align: center; transition: all .15s; }
+.sceau .kanji { display: block; font-family: serif; font-size: 20px; color: #ff8099; }
+.sceau .icone { display: block; font-size: 18px; }
+.sceau.actif { background: #ff3355; transform: scale(1.08); box-shadow: 0 0 18px #ff3355; }
+.tech { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: 10px; margin-bottom: 6px;
+        background: #ffffff0c; border-left: 4px solid var(--c); cursor: pointer; transition: all .15s; }
+.tech:hover { background: #ffffff1c; }
+.tech.encours { background: #ffffff22; box-shadow: 0 0 14px var(--c); }
+.tech .kanji { font-family: serif; font-size: 30px; color: var(--c); min-width: 34px; text-align: center; }
+.tech b { font-size: 14px; }
+.tech small { display: block; opacity: .7; font-size: 11px; margin-top: 2px; }
+.suite { font-size: 18px; margin-top: 3px; }
+.suite span { opacity: .55; }
+.suite span.fait { opacity: 1; filter: drop-shadow(0 0 6px var(--c)); }
+.suite i { opacity: .4; margin: 0 4px; font-style: normal; }
+.options { display: flex; flex-direction: column; gap: 4px; font-size: 13px; margin-top: 8px; }
+.options small { opacity: .6; }
+
+#bas { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 20; text-align: center; }
+#chaine { display: flex; gap: 8px; justify-content: center; margin-bottom: 8px; min-height: 52px; }
+#chaine span { background: #ff3355; border-radius: 10px; padding: 4px 10px; font-family: serif; font-size: 26px;
+               animation: pop .3s; box-shadow: 0 0 16px #ff335588; }
+#chaine small { display: block; font-family: system-ui; font-size: 10px; }
+#lecture { background: #000a; backdrop-filter: blur(6px); border-radius: 14px; padding: 8px 18px; min-width: 280px; }
+#posesMains { font-size: 30px; margin-right: 10px; }
+#sceauActuel { font-size: 18px; font-weight: 600; }
+.jauge { height: 5px; background: #ffffff22; border-radius: 3px; margin-top: 6px; overflow: hidden; }
+#jauge { height: 100%; width: 0; background: linear-gradient(90deg, #ff3355, #ffb199); }
+
+/* grosse annonce de la technique */
+#annonce { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 25; text-align: center;
+           pointer-events: none; opacity: 0; }
+#annonce .grand { font-family: serif; font-size: 190px; line-height: 1; text-shadow: 0 0 30px currentColor, 0 0 80px currentColor; }
+#annonce .nom { font-size: 34px; font-weight: 800; letter-spacing: 3px; text-shadow: 0 2px 12px #000; }
+#annonce.joue { animation: annonce 2s ease-out forwards; }
+@keyframes annonce {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(2.2); filter: blur(10px); }
+    15% { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0); }
+    70% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+    100% { opacity: 0; transform: translate(-50%, -60%) scale(1.1); }
+}
+@keyframes pop { from { transform: scale(1.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+#panneauTeleport { position: fixed; left: 10px; bottom: 14px; z-index: 20; width: 300px; display: none;
+                   background: #000b; border-radius: 14px; overflow: hidden; border: 1px solid #7ee78755; }
+#miniCarte { height: 170px; }
+#texteTeleport { padding: 8px 12px; font-size: 14px; line-height: 1.4; }
+
+@media (max-width: 800px) {
+    #panneau { width: 260px; }
+    #panneau.replie { transform: translateX(240px); }
+    #annonce .grand { font-size: 120px; }
+    .grille-sceaux { grid-template-columns: repeat(3, 1fr); }
+}

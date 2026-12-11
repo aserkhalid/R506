@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TD5 projet - Shinobi Cam : signes de mains IA</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/ml5@1.2.1/dist/ml5.min.js"></script>
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }
+    </script>
+</head>
+<body>
+    <video id="video" autoplay playsinline muted></video>
+
+    <!-- les 3 calques : video composee, 3D, particules -->
+    <div id="scene">
+        <canvas id="ecran"></canvas>
+        <canvas id="c3d"></canvas>
+        <canvas id="fx"></canvas>
+    </div>
+
+    <!-- ecran d'accueil -->
+    <div id="accueil">
+        <div class="boite">
+            <div class="kanji-titre">忍</div>
+            <h1>Shinobi Cam</h1>
+            <p>Faites des <b>sceaux</b> avec vos deux mains devant la webcam.<br>
+               Enchaînez-les pour lancer des techniques : disparaître dans une nuée de corbeaux,
+               cracher une boule de feu, tenir la foudre, créer des clones, se téléporter au bout du monde...</p>
+            <div class="grille-sceaux" id="apercuSceaux"></div>
+            <div class="boutons">
+                <button id="btnCamera">📷 Démarrer la caméra</button>
+                <button id="btnDemo" class="secondaire">🖼️ Mode démo (sans caméra)</button>
+            </div>
+            <p id="erreurCamera" class="erreur"></p>
+            <p class="petit">Conseils : bonne lumière, les deux mains bien visibles et séparées, le haut du corps dans l'image.
+               L'IA tourne entièrement dans votre navigateur (ml5.js), rien n'est envoyé sur internet.</p>
+            <a href="../../index.html">← Retour</a>
+        </div>
+    </div>
+
+    <!-- interface pendant le jeu -->
+    <div id="interface">
+        <div id="haut">
+            <a href="../../index.html">←</a>
+            <b>忍 Shinobi Cam</b>
+            <span id="statut">Démarrage...</span>
+            <span id="fps"></span>
+        </div>
+
+        <div id="panneau">
+            <button id="btnPanneau" title="Afficher / cacher (H)">☰</button>
+            <div class="contenu">
+                <h2>Sceaux</h2>
+                <div id="listeSceaux"></div>
+                <h2>Techniques <small>(clic ou touches 1-6)</small></h2>
+                <div id="listeTechniques"></div>
+                <div class="options">
+                    <label><input type="checkbox" id="optFacile"> Mode facile (1 sceau = 1 technique)</label>
+                    <label><input type="checkbox" id="optSon" checked> Son</label>
+                    <label><input type="checkbox" id="optSquelette"> Squelette des mains (S)</label>
+                    <small>0 / Échap : tout annuler · Espace : frapper / lancer<br>B : capturer le fond (sortez de l'image 3 s) pour une invisibilité parfaite</small>
+                </div>
+            </div>
+        </div>
+
+        <div id="bas">
+            <div id="chaine"></div>
+            <div id="lecture">
+                <span id="posesMains">· ·</span>
+                <span id="sceauActuel">Montrez vos 2 mains</span>
+                <div class="jauge"><div id="jauge"></div></div>
+            </div>
+        </div>
+
+        <div id="annonce"></div>
+
+        <div id="panneauTeleport">
+            <div id="miniCarte"></div>
+            <div id="texteTeleport"></div>
+        </div>
+    </div>
+
+    <script type="module" src="js/main.js"></script>
+    <script type="module">
+        // apercu des sceaux sur l'ecran d'accueil
+        import { SCEAUX } from './js/mains.js';
+        document.getElementById('apercuSceaux').innerHTML = SCEAUX.map(function (s) {
+            return '<div><span>' + s.kanji + '</span>' + s.icone + '<small>' + s.nom + '</small></div>';
+        }).join('');
+    </script>
+</body>
+</html>

@@ -11,6 +11,7 @@ dans chaque prompt.
 
 ## Guideline pour coder
 1. Un exercice = un dossier `exoN/` avec **un seul** `index.html` autonome (HTML + CSS + JS).
+   Exception : le gros projet `projet/` est decoupe en modules ES (`js/*.js`), un fichier par role.
 2. Librairies uniquement par CDN, **version figee** (pas de `@latest`) :
    - Leaflet `1.9.4`, Three.js `0.170.0` (importmap, comme le TD3), ml5.js `1.x`.
 3. Code simple et lisible, niveau etudiant : pas de framework, pas de build.
@@ -21,6 +22,7 @@ dans chaque prompt.
 7. Afficher les erreurs a l'utilisateur (pas seulement dans la console).
 8. APIs REST sans cle (Wikipedia, Nominatim) avec `origin=*` pour le CORS.
 9. Ne jamais inventer une fonction d'une librairie : verifier dans la doc / tester (MCP navigateur).
+10. ml5 + `<video>` : toujours fixer `video.width` / `video.height` (sinon ml5 analyse une image vide).
 
 ## Guideline pour ajouter une fonctionnalite
 1. Reformuler le besoin en etapes numerotees avant de coder.
