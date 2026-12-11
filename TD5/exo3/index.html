@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TD5 exo3 - Reconnaissance de lieu 3D</title>
+    <script src="https://unpkg.com/ml5@1.2.1/dist/ml5.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: system-ui, sans-serif; background: #0d1420; color: #eef; }
+        header { display: flex; gap: 10px; align-items: center; padding: 10px 14px; background: #16213a; flex-wrap: wrap; }
+        header a { color: #9cf; }
+        header h1 { font-size: 18px; margin: 0; flex: 1; }
+        main { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; padding: 14px; }
+        @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+        .carte { background: #16213a; border-radius: 14px; padding: 12px; }
+        h2 { font-size: 15px; margin: 0 0 8px; color: #9cf; }
+        button { background: #2d6cdf; color: #fff; border: 0; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer; }
+        button.actif { background: #e0424a; }
+        button.petit { background: #2a3a5c; font-size: 13px; padding: 6px 10px; }
+        .ligne { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+        #media { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; }
+        #media video, #media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: none; }
+        #media .vide { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #889; text-align: center; padding: 20px; }
+        #viseur { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); padding: 6px 10px; border-radius: 8px; font-weight: bold; display: none; }
+        .barre { display: grid; grid-template-columns: 1fr 50px; gap: 6px; align-items: center; font-size: 13px; margin: 4px 0; }
+        .barre div { background: #2a3a5c; border-radius: 6px; overflow: hidden; }
+        .barre span.remplissage { display: block; background: linear-gradient(90deg, #2d6cdf, #4fd1ff); padding: 4px 6px; white-space: nowrap; }
+        #etapes { font-size: 13px; line-height: 1.6; margin: 0; padding-left: 18px; }
+        #etapes li.ok { color: #7ee787; }
+        #etapes li.ko { color: #ff8a80; }
+        #scene3d { width: 100%; height: 260px; border-radius: 10px; background: radial-gradient(#1d2f55, #0b1220); display: block; }
+        #resultat img { width: 100%; max-height: 200px; object-fit: cover; border-radius: 8px; }
+        #resultat h3 { margin: 8px 0 4px; }
+        #resultat a { color: #9cf; }
+        #resultat .autres { font-size: 13px; opacity: .85; }
+        input[type=text] { padding: 7px; border-radius: 8px; border: 0; font-size: 14px; }
+        #position { font-size: 13px; opacity: .9; }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="../../index.html">Retour</a>
+        <h1>🏛️ Reconnaissance de lieu 3D — IA (MobileNet) + GPS + Wikipédia</h1>
+    </header>
+
+    <main>
+        <section class="carte">
+            <h2>1. Image à analyser</h2>
+            <div class="ligne">
+                <button id="btnCamera">📷 Caméra</button>
+                <label><button class="petit" onclick="document.getElementById('fichier').click()">🖼️ Ma photo</button></label>
+                <input type="file" id="fichier" accept="image/*" hidden>
+                <button id="btnAnalyser">🔍 Analyser</button>
+                <button id="btnAuto" class="petit">🔁 Auto</button>
+            </div>
+            <div class="ligne" id="exemples">Exemples :</div>
+            <div id="media">
+                <div class="vide" id="vide">Ouvrez la caméra, choisissez une photo<br>ou cliquez sur un exemple.</div>
+                <video id="video" autoplay playsinline muted></video>
+                <img id="image" crossorigin="anonymous" alt="">
+                <div id="viseur"></div>
+            </div>
+            <div class="ligne" style="margin-top:10px">
+                <span id="position">📍 Position : en attente...</span>
+            </div>
+            <div class="ligne">
+                <input type="text" id="ville" placeholder="ou « je suis à... » (ville, lieu)">
+                <button class="petit" id="btnVille">OK</button>
+                <button class="petit" id="btnGPS">📡 GPS</button>
+            </div>
+            <h2 style="margin-top:12px">2. Ce que voit l'IA</h2>
+            <div id="predictions"><small>Aucune analyse pour l'instant.</small></div>
+        </section>
+
+        <section class="carte">
+            <h2>3. Raisonnement</h2>
+            <ol id="etapes"><li>Chargement du modèle MobileNet...</li></ol>
+            <h2 style="margin-top:12px">4. Modèle 3D</h2>
+            <canvas id="scene3d"></canvas>
+            <h2 style="margin-top:12px">5. Le lieu</h2>
+            <div id="resultat"><small>Le lieu reconnu apparaîtra ici.</small></div>
+        </section>
+    </main>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // ------------------------------------------------------------------
+        // idee : MobileNet ne connait pas "la tour Eiffel", mais il reconnait des
+        // TYPES de lieux (arc de triomphe, eglise, pont, phare...).
+        // On combine ce type avec le GPS : parmi les articles Wikipedia autour
+        // de moi, lequel correspond a ce type ? -> c'est surement ce lieu.
+        // ------------------------------------------------------------------
+        const CATEGORIES = {
+            tour:      { nom: 'Tour', emoji: '🗼', etiquettes: ['drilling platform', 'crane', 'pole', 'maypole', 'flagpole', 'radio telescope', 'water tower', 'radio, wireless'], mots: ['tour', 'antenne', 'campanile', 'beffroi', 'pylone'] },
+            arc:       { nom: 'Arc / porte', emoji: '⛩️', etiquettes: ['triumphal arch'], mots: ['arc', 'porte'] },
+            eglise:    { nom: 'Église', emoji: '⛪', etiquettes: ['church', 'bell cote', 'monastery', 'altar', 'vault'], mots: ['eglise', 'cathedrale', 'basilique', 'chapelle', 'abbaye', 'monastere', 'notre-dame'] },
+            dome:      { nom: 'Dôme / temple', emoji: '🕌', etiquettes: ['mosque', 'stupa', 'dome', 'planetarium'], mots: ['mosquee', 'dome', 'temple', 'pantheon', 'basilique', 'observatoire'] },
+            chateau:   { nom: 'Château / palais', emoji: '🏰', etiquettes: ['palace', 'castle'], mots: ['chateau', 'palais', 'fort', 'citadelle', 'opera', 'abbaye', 'mont', 'remparts'] },
+            pont:      { nom: 'Pont', emoji: '🌉', etiquettes: ['suspension bridge', 'steel arch bridge', 'viaduct', 'dam'], mots: ['pont', 'viaduc', 'passerelle', 'barrage'] },
+            phare:     { nom: 'Phare', emoji: '🗼', etiquettes: ['beacon', 'lighthouse'], mots: ['phare', 'feu', 'semaphore'] },
+            obelisque: { nom: 'Obélisque / monument', emoji: '🗿', etiquettes: ['obelisk', 'megalith', 'pedestal'], mots: ['obelisque', 'colonne', 'menhir', 'monument', 'statue', 'memorial'] },
+            fontaine:  { nom: 'Fontaine', emoji: '⛲', etiquettes: ['fountain'], mots: ['fontaine', 'bassin', 'miroir'] },
+            port:      { nom: 'Port', emoji: '⚓', etiquettes: ['pier', 'boathouse', 'breakwater', 'dock', 'container ship', 'yawl', 'catamaran', 'schooner', 'liner'], mots: ['port', 'quai', 'jetee', 'marina'] },
+            nature:    { nom: 'Site naturel', emoji: '⛰️', etiquettes: ['cliff', 'promontory', 'seashore', 'lakeside', 'valley', 'volcano', 'alp', 'sandbar', 'coral reef'], mots: ['mont', 'colline', 'plage', 'lac', 'cap', 'pointe', 'col', 'baie', 'massif', 'parc'] },
+            batiment:  { nom: 'Bâtiment culturel', emoji: '🏛️', etiquettes: ['library', 'cinema', 'prison', 'tobacco shop', 'restaurant', 'bookshop'], mots: ['musee', 'bibliotheque', 'theatre', 'cinema', 'opera', 'galerie'] }
+        };
+
+        function categorieDe(etiquette) {
+            for (const cle in CATEGORIES) {
+                if (CATEGORIES[cle].etiquettes.some(function (e) { return etiquette.toLowerCase().includes(e); })) return cle;
+            }
+            return null;
+        }
+
+        // exemples : on prend l'image de l'article et on se "place" a ~250 m du lieu
+        const EXEMPLES = ['Tour Eiffel', "Arc de triomphe de l'Étoile", 'Phare de Cordouan', 'Pont de Normandie', 'Mont Saint-Michel'];
+
+        // ------------------------------------------------------------------
+        // elements de la page
+        // ------------------------------------------------------------------
+        const video = document.getElementById('video');
+        const image = document.getElementById('image');
+        const viseur = document.getElementById('viseur');
+        const etapes = document.getElementById('etapes');
+        const predictionsDiv = document.getElementById('predictions');
+        const resultatDiv = document.getElementById('resultat');
+        const positionSpan = document.getElementById('position');
+        let source = null; // video ou image affichee
+        let position = null;
+        let classifieur = null;
+
+        function etape(texte, etat) {
+            const li = document.createElement('li');
+            li.innerHTML = texte;
+            if (etat) li.className = etat;
+            etapes.appendChild(li);
+        }
+        // fetch JSON avec 2 essais : l'API Wikipedia echoue parfois quand on enchaine les requetes
+        async function fetchJSON(url) {
+            for (let essai = 0; essai < 3; essai++) {
+                try {
+                    const data = await fetch(url).then(function (r) { return r.json(); });
+                    if (data.query || !url.includes('action=query')) return data;
+                } catch (e) { console.warn('essai ' + (essai + 1) + ' rate', e); }
+                await new Promise(function (ok) { setTimeout(ok, 1500); });
+            }
+            return {};
+        }
+        function normaliser(t) { return (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+        function distanceM(a, b) {
+            const R = 6371000, rad = Math.PI / 180;
+            const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+            const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+            return 2 * R * Math.asin(Math.sqrt(h));
+        }
+        function texteDistance(d) { return d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'; }
+        function parler(texte) {
+            if (!('speechSynthesis' in window)) return;
+            speechSynthesis.cancel();
+            const p = new SpeechSynthesisUtterance(texte);
+            p.lang = 'fr-FR';
+            speechSynthesis.speak(p);
+        }
+
+        // ------------------------------------------------------------------
+        // 1) le modele d'IA (ml5 + MobileNet, entraine sur ImageNet)
+        // ------------------------------------------------------------------
+        classifieur = ml5.imageClassifier('MobileNet', function () {
+            etapes.innerHTML = '';
+            etape('Modèle MobileNet chargé ✔', 'ok');
+        });
+
+        function classer(element) {
+            return new Promise(function (ok) {
+                classifieur.classify(element, 5, function (resultats) { ok(resultats); });
+            });
+        }
+
+        // ------------------------------------------------------------------
+        // 2) sources d'image : camera, fichier, exemples
+        // ------------------------------------------------------------------
+        function montrer(element) {
+            document.getElementById('vide').style.display = 'none';
+            video.style.display = element === video ? 'block' : 'none';
+            image.style.display = element === image ? 'block' : 'none';
+            source = element;
+        }
+
+        const btnCamera = document.getElementById('btnCamera');
+        btnCamera.onclick = function () {
+            navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+                .then(function (flux) { video.srcObject = flux; montrer(video); demanderGPS(); })
+                .catch(function () { etape('Caméra inaccessible (HTTPS ?) : essayez une photo ou un exemple', 'ko'); });
+        };
+
+        document.getElementById('fichier').onchange = function (e) {
+            const f = e.target.files[0];
+            if (!f) return;
+            image.onload = function () { montrer(image); analyser(); };
+            image.src = URL.createObjectURL(f);
+            if (!position) demanderGPS();
+        };
+
+        const zoneExemples = document.getElementById('exemples');
+        EXEMPLES.forEach(function (titre) {
+            const b = document.createElement('button');
+            b.className = 'petit';
+            b.textContent = titre.replace(" de l'Étoile", '');
+            b.onclick = function () { chargerExemple(titre); };
+            zoneExemples.appendChild(b);
+        });
+
+        function chargerExemple(titre) {
+            const url = 'https://fr.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&titles=' +
+                encodeURIComponent(titre) + '&prop=pageimages|coordinates&piprop=thumbnail&pithumbsize=640';
+            fetch(url).then(function (r) { return r.json(); }).then(function (data) {
+                const p = Object.values(data.query.pages)[0];
+                // on simule un utilisateur a ~250 m du lieu (sinon ce serait trop facile)
+                const c = p.coordinates[0];
+                definirPosition(c.lat + 0.0018, c.lon + 0.0015, 'simulée près de « ' + titre + ' »');
+                image.onload = function () { montrer(image); analyser(); };
+                image.src = p.thumbnail.source;
+            }).catch(function () { etape('Impossible de charger l\'exemple', 'ko'); });
+        }
+
+        // ------------------------------------------------------------------
+        // 3) position : GPS, ou ville tapee (Nominatim)
+        // ------------------------------------------------------------------
+        function definirPosition(lat, lon, texte) {
+            position = { lat: lat, lon: lon };
+            positionSpan.textContent = '📍 Position ' + texte + ' : ' + lat.toFixed(4) + ', ' + lon.toFixed(4);
+        }
+        function demanderGPS() {
+            if (!navigator.geolocation) return;
+            navigator.geolocation.getCurrentPosition(function (p) {
+                definirPosition(p.coords.latitude, p.coords.longitude, 'GPS (± ' + Math.round(p.coords.accuracy) + ' m)');
+            }, function () { positionSpan.textContent = '📍 GPS refusé : tapez où vous êtes'; });
+        }
+        document.getElementById('btnGPS').onclick = demanderGPS;
+        function chercherVille() {
+            const q = document.getElementById('ville').value.trim();
+            if (!q) return;
+            fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fr&q=' + encodeURIComponent(q))
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (d.length) definirPosition(+d[0].lat, +d[0].lon, '« ' + d[0].display_name.split(',')[0] + ' »');
+                    else positionSpan.textContent = '📍 Lieu introuvable';
+                });
+        }
+        document.getElementById('btnVille').onclick = chercherVille;
+        document.getElementById('ville').addEventListener('keydown', function (e) { if (e.key === 'Enter') chercherVille(); });
+
+        // ------------------------------------------------------------------
+        // 4) analyse : IA -> type de lieu -> Wikipedia autour -> meilleur lieu
+        // ------------------------------------------------------------------
+        let enCours = false;
+        let derniereCategorie = null;
+
+        async function analyser(silencieux) {
+            if (!classifieur || !source || enCours) return;
+            enCours = true;
+            try {
+                const resultats = await classer(source);
+                afficherPredictions(resultats);
+
+                // tous les types de lieux proposes par l'IA dans ses 5 reponses
+                // (l'IA hesite souvent : c'est le contexte GPS qui va trancher)
+                const types = [];
+                resultats.forEach(function (r) {
+                    const c = categorieDe(r.label);
+                    const deja = types.find(function (t) { return t.cle === c; });
+                    if (c && !deja) types.push({ cle: c, confiance: r.confidence, etiquette: r.label.split(',')[0] });
+                    else if (deja) deja.confiance += r.confidence;
+                });
+                // en mode auto, on ne relance pas la recherche si rien n'a change
+                const signature = types.map(function (t) { return t.cle; }).join();
+                if (silencieux && signature === derniereCategorie) return;
+                derniereCategorie = signature;
+
+                etapes.innerHTML = '';
+                etape('L\'IA voit : <b>' + resultats[0].label + '</b> (' + Math.round(resultats[0].confidence * 100) + ' %)', 'ok');
+                if (types.length === 0) {
+                    etape('Aucun type de lieu reconnu dans les 5 réponses de l\'IA', 'ko');
+                    afficherModele(null);
+                    return;
+                }
+                etape('Types de lieux possibles : ' + types.map(function (t) {
+                    return CATEGORIES[t.cle].emoji + ' ' + CATEGORIES[t.cle].nom + ' (' + Math.round(t.confiance * 100) + ' %)';
+                }).join(', '), 'ok');
+                afficherModele(types[0].cle);
+                if (!position) { etape('Position inconnue : activez le GPS ou tapez une ville', 'ko'); return; }
+                await trouverLieu(types);
+            } finally {
+                enCours = false;
+            }
+        }
+
+        function afficherPredictions(resultats) {
+            predictionsDiv.innerHTML = '';
+            resultats.slice(0, 5).forEach(function (r) {
+                const c = categorieDe(r.label);
+                const pct = Math.round(r.confidence * 100);
+                const ligne = document.createElement('div');
+                ligne.className = 'barre';
+                ligne.innerHTML = '<div><span class="remplissage" style="width:' + Math.max(pct, 3) + '%">' +
+                    (c ? CATEGORIES[c].emoji + ' ' : '') + r.label.split(',')[0] + '</span></div><span>' + pct + ' %</span>';
+                predictionsDiv.appendChild(ligne);
+            });
+        }
+
+        async function trouverLieu(types) {
+            const url = 'https://fr.wikipedia.org/w/api.php?action=query&format=json&origin=*' +
+                '&generator=geosearch&ggscoord=' + position.lat + '|' + position.lon + '&ggsradius=10000&ggslimit=50' +
+                '&prop=coordinates|description|info&colimit=max';
+            const data = await fetchJSON(url);
+            const pages = data.query ? Object.values(data.query.pages).filter(function (p) { return p.coordinates; }) : [];
+            etape(pages.length + ' articles Wikipédia dans un rayon de 10 km', pages.length ? 'ok' : 'ko');
+            pages.forEach(function (p) {
+                p.distance = distanceM(position, { lat: p.coordinates[0].lat, lon: p.coordinates[0].lon });
+            });
+
+            // pour chaque type propose par l'IA, on cherche les articles qui correspondent
+            // score = type dans le titre (fort) ou la description (moyen)
+            //       + celebrite (longueur de l'article) - un peu la distance + confiance de l'IA
+            const candidats = [];
+            types.forEach(function (t) {
+                const cat = CATEGORIES[t.cle];
+                pages.forEach(function (p) {
+                    const titre = normaliser(p.title.replace(/\(.*\)/, '')), desc = normaliser(p.description);
+                    const motTitre = cat.mots.some(function (m) { return new RegExp('\\b' + m).test(titre); });
+                    const motDesc = cat.mots.some(function (m) { return new RegExp('\\b' + m).test(desc); });
+                    if (!motTitre && !motDesc) return;
+                    candidats.push({
+                        page: p, type: t,
+                        score: (motTitre ? 3 : 0) + (motDesc ? 1.5 : 0) + Math.log10(p.length || 1000) - p.distance / 4000 + 3 * t.confiance
+                    });
+                });
+            });
+            candidats.sort(function (a, b) { return b.score - a.score; });
+
+            if (candidats.length === 0) {
+                etape('Aucun lieu de ces types trouvé autour', 'ko');
+                const proches = pages.sort(function (a, b) { return a.distance - b.distance; }).slice(0, 3);
+                resultatDiv.innerHTML = '<p>Pas de correspondance. Lieux les plus proches :</p>' +
+                    proches.map(function (p) { return '• ' + p.title + ' (' + texteDistance(p.distance) + ')'; }).join('<br>');
+                return;
+            }
+            const meilleur = candidats[0];
+            const cat = CATEGORIES[meilleur.type.cle];
+            etape(candidats.length + ' correspondances ⇒ le contexte GPS choisit le type <b>' + cat.emoji + ' ' + cat.nom +
+                '</b> (vu comme « ' + meilleur.type.etiquette + ' »)', 'ok');
+            etape('Meilleur lieu : <b>' + meilleur.page.title + '</b> à ' + texteDistance(meilleur.page.distance), 'ok');
+            afficherModele(meilleur.type.cle);
+            // autres possibilites (sans doublon)
+            const autres = [];
+            candidats.slice(1).forEach(function (c) {
+                if (c.page !== meilleur.page && autres.indexOf(c.page) < 0 && autres.length < 3) autres.push(c.page);
+            });
+            await afficherLieu(meilleur.page, autres);
+        }
+
+        async function afficherLieu(page, autres) {
+            // resume de l'article (REST API Wikipedia)
+            const resume = await fetch('https://fr.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(page.title.replace(/ /g, '_')))
+                .then(function (r) { return r.json(); }).catch(function () { return {}; });
+            const photo = resume.thumbnail ? resume.thumbnail.source : null;
+            resultatDiv.innerHTML = (photo ? '<img src="' + photo + '">' : '') +
+                '<h3>' + page.title + '</h3><small>📍 à ' + texteDistance(page.distance) + ' de vous</small>' +
+                '<p>' + (resume.extract || page.description || '') + '</p>' +
+                '<a target="_blank" href="https://fr.wikipedia.org/?curid=' + page.pageid + '">Lire l\'article Wikipédia</a>' +
+                (autres.length ? '<p class="autres">Autres possibilités : ' + autres.map(function (a) { return a.title; }).join(' · ') + '</p>' : '');
+            viseur.textContent = '✅ ' + page.title;
+            viseur.style.display = 'block';
+            if (photo) ajouterPhoto3D(photo);
+            parler("C'est probablement " + page.title);
+        }
+
+        document.getElementById('btnAnalyser').onclick = function () { analyser(false); };
+
+        // mode auto : analyse de la video toutes les 2 secondes
+        const btnAuto = document.getElementById('btnAuto');
+        let timerAuto = null;
+        btnAuto.onclick = function () {
+            if (timerAuto) { clearInterval(timerAuto); timerAuto = null; btnAuto.classList.remove('actif'); return; }
+            derniereCategorie = undefined;
+            timerAuto = setInterval(function () { analyser(true); }, 2000);
+            btnAuto.classList.add('actif');
+        };
+
+        // ------------------------------------------------------------------
+        // 5) la scene 3D : un modele "hologramme" construit selon le type de lieu
+        // ------------------------------------------------------------------
+        const canvas = document.getElementById('scene3d');
+        const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+        const scene = new THREE.Scene();
+        const camera3d = new THREE.PerspectiveCamera(40, 2, 0.1, 100);
+        camera3d.position.set(0, 3.2, 9);
+        camera3d.lookAt(0, 1.6, 0);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+        const lumiere = new THREE.DirectionalLight(0xffffff, 2);
+        lumiere.position.set(3, 6, 4);
+        scene.add(lumiere);
+
+        // socle tournant
+        const plateau = new THREE.Group();
+        scene.add(plateau);
+        const socle = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 0.2, 48), new THREE.MeshStandardMaterial({ color: 0x1b2a4a, metalness: 0.6, roughness: 0.4 }));
+        socle.position.y = -0.1;
+        plateau.add(socle);
+        const halo = new THREE.Mesh(new THREE.RingGeometry(2.7, 2.85, 64), new THREE.MeshBasicMaterial({ color: 0x4fd1ff, side: THREE.DoubleSide }));
+        halo.rotation.x = -Math.PI / 2;
+        halo.position.y = 0.01;
+        plateau.add(halo);
+
+        let modele = null;
+        let photo3d = null;
+
+        // materiau "hologramme" : plein + fil de fer par-dessus
+        function piece(geometrie, couleur, x, y, z) {
+            const g = new THREE.Group();
+            g.add(new THREE.Mesh(geometrie, new THREE.MeshStandardMaterial({ color: couleur || 0xd8c49a, metalness: 0.2, roughness: 0.6, transparent: true, opacity: 0.92 })));
+            g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometrie, 20), new THREE.LineBasicMaterial({ color: 0x4fd1ff, transparent: true, opacity: 0.7 })));
+            g.position.set(x || 0, y || 0, z || 0);
+            return g;
+        }
+
+        function creerModele(categorie) {
+            const m = new THREE.Group();
+            const v2 = function (x, y) { return new THREE.Vector2(x, y); };
+            if (categorie === 'tour') {
+                // profil de tour en treillis (lathe a 4 cotes = base carree)
+                const profil = [v2(1.5, 0), v2(1.0, 0.9), v2(0.62, 1.6), v2(0.42, 2.4), v2(0.26, 3.2), v2(0.12, 4.0), v2(0.03, 4.6), v2(0, 4.8)];
+                const tour = piece(new THREE.LatheGeometry(profil, 4), 0x8d6e4a);
+                tour.rotation.y = Math.PI / 4;
+                m.add(tour);
+                [0.9, 1.6, 2.4].forEach(function (y, i) { m.add(piece(new THREE.BoxGeometry(2.2 - i * 0.6, 0.08, 2.2 - i * 0.6), 0x6d5038, 0, y, 0)); });
+            } else if (categorie === 'arc') {
+                const forme = new THREE.Shape();
+                forme.moveTo(-2, 0); forme.lineTo(2, 0); forme.lineTo(2, 3.4); forme.lineTo(-2, 3.4); forme.lineTo(-2, 0);
+                const trou = new THREE.Path();
+                trou.moveTo(-0.8, 0); trou.lineTo(-0.8, 1.6); trou.absarc(0, 1.6, 0.8, Math.PI, 0, true); trou.lineTo(0.8, 0); trou.lineTo(-0.8, 0);
+                forme.holes.push(trou);
+                const arc = piece(new THREE.ExtrudeGeometry(forme, { depth: 1.2, bevelEnabled: false }), 0xe0d2b0);
+                arc.position.z = -0.6;
+                m.add(arc);
+                m.add(piece(new THREE.BoxGeometry(4.3, 0.3, 1.4), 0xcbbd9b, 0, 3.55, 0));
+            } else if (categorie === 'eglise') {
+                m.add(piece(new THREE.BoxGeometry(1.8, 1.6, 3.2), 0xd9cfc0, 0, 0.8, 0.6));
+                const toit = piece(new THREE.CylinderGeometry(0.01, 1.3, 0.9, 4, 1), 0x7a4b3a, 0, 2.05, 0.6);
+                toit.scale.set(1, 1, 1.8); toit.rotation.y = Math.PI / 4;
+                m.add(toit);
+                m.add(piece(new THREE.BoxGeometry(1.1, 3, 1.1), 0xd9cfc0, 0, 1.5, -1.3));
+                m.add(piece(new THREE.ConeGeometry(0.75, 1.6, 4), 0x5d6d7e, 0, 3.8, -1.3));
+            } else if (categorie === 'dome') {
+                m.add(piece(new THREE.CylinderGeometry(1.7, 1.7, 1.6, 24), 0xe8e0d0, 0, 0.8, 0));
+                m.add(piece(new THREE.SphereGeometry(1.5, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), 0xc9a646, 0, 1.6, 0));
+                m.add(piece(new THREE.CylinderGeometry(0.05, 0.1, 0.9, 8), 0xc9a646, 0, 3.4, 0));
+                [-1, 1].forEach(function (s) { m.add(piece(new THREE.CylinderGeometry(0.18, 0.22, 3.6, 12), 0xe8e0d0, s * 2.1, 1.8, 0)); });
+            } else if (categorie === 'chateau') {
+                m.add(piece(new THREE.BoxGeometry(3, 1.8, 2.4), 0xb8a98c, 0, 0.9, 0));
+                [[-1.5, -1.2], [1.5, -1.2], [-1.5, 1.2], [1.5, 1.2]].forEach(function (p) {
+                    m.add(piece(new THREE.CylinderGeometry(0.45, 0.45, 2.6, 16), 0xa89878, p[0], 1.3, p[1]));
+                    m.add(piece(new THREE.ConeGeometry(0.6, 1, 16), 0x3b5a8a, p[0], 3.1, p[1]));
+                });
+            } else if (categorie === 'pont') {
+                m.add(piece(new THREE.BoxGeometry(5, 0.2, 0.9), 0x9aa5b1, 0, 1.2, 0));
+                [-1.5, 1.5].forEach(function (x) { m.add(piece(new THREE.BoxGeometry(0.25, 3.4, 0.25), 0xcfd8dc, x, 1.7, 0)); });
+                // haubans
+                const pts = [];
+                [-1.5, 1.5].forEach(function (x) {
+                    for (let i = 1; i <= 4; i++) {
+                        pts.push(new THREE.Vector3(x, 3.3, 0), new THREE.Vector3(x - i * 0.25, 1.3, 0));
+                        pts.push(new THREE.Vector3(x, 3.3, 0), new THREE.Vector3(x + i * 0.25, 1.3, 0));
+                    }
+                });
+                m.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffffff })));
+            } else if (categorie === 'phare') {
+                for (let i = 0; i < 6; i++) {
+                    const r1 = 0.9 - i * 0.08, r2 = 0.9 - (i + 1) * 0.08;
+                    m.add(piece(new THREE.CylinderGeometry(r2, r1, 0.6, 24), i % 2 ? 0xffffff : 0xd32f2f, 0, 0.3 + i * 0.6, 0));
+                }
+                m.add(piece(new THREE.CylinderGeometry(0.55, 0.55, 0.5, 16), 0x263238, 0, 3.85, 0));
+                const lampe = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 8), new THREE.MeshBasicMaterial({ color: 0xffeb3b }));
+                lampe.position.y = 3.85;
+                lampe.name = 'lampe';
+                m.add(lampe);
+                m.add(piece(new THREE.ConeGeometry(0.6, 0.5, 16), 0x263238, 0, 4.35, 0));
+            } else if (categorie === 'obelisque') {
+                m.add(piece(new THREE.BoxGeometry(1.4, 0.6, 1.4), 0x9e9e9e, 0, 0.3, 0));
+                const fut = piece(new THREE.CylinderGeometry(0.28, 0.45, 3.6, 4), 0xd7c49e, 0, 2.4, 0);
+                fut.rotation.y = Math.PI / 4;
+                m.add(fut);
+                const pyr = piece(new THREE.ConeGeometry(0.4, 0.5, 4), 0xc9a646, 0, 4.45, 0);
+                pyr.rotation.y = Math.PI / 4;
+                m.add(pyr);
+            } else if (categorie === 'fontaine') {
+                m.add(piece(new THREE.CylinderGeometry(2.2, 2.2, 0.5, 32), 0xbdbdbd, 0, 0.25, 0));
+                m.add(new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 0.05, 32), new THREE.MeshBasicMaterial({ color: 0x29b6f6, transparent: true, opacity: 0.7 })).translateY(0.45));
+                m.add(piece(new THREE.CylinderGeometry(0.2, 0.3, 1.8, 16), 0xbdbdbd, 0, 1.2, 0));
+                m.add(piece(new THREE.CylinderGeometry(0.9, 0.5, 0.3, 24), 0xbdbdbd, 0, 2.1, 0));
+            } else if (categorie === 'nature') {
+                m.add(piece(new THREE.ConeGeometry(2.4, 3.2, 7), 0x6d8b5a, 0, 1.6, 0));
+                m.add(piece(new THREE.ConeGeometry(0.85, 1.1, 7), 0xffffff, 0, 2.65, 0));
+            } else if (categorie === 'port') {
+                m.add(piece(new THREE.BoxGeometry(4.5, 0.3, 1), 0x8d6e63, 0, 0.15, 1));
+                const coque = piece(new THREE.CylinderGeometry(0.6, 0.6, 2.6, 16, 1, false, 0, Math.PI), 0xeeeeee, 0, 0.6, -0.8);
+                coque.rotation.z = Math.PI / 2; coque.rotation.y = Math.PI / 2;
+                m.add(coque);
+                m.add(piece(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 8), 0x795548, 0, 1.9, -0.8));
+            } else {
+                // batiment generique a colonnes
+                m.add(piece(new THREE.BoxGeometry(3.6, 0.3, 2), 0xe0e0e0, 0, 0.15, 0));
+                for (let i = 0; i < 6; i++) m.add(piece(new THREE.CylinderGeometry(0.14, 0.14, 2, 12), 0xf5f5f5, -1.5 + i * 0.6, 1.3, 0.7));
+                m.add(piece(new THREE.BoxGeometry(3.4, 2, 1.2), 0xd6d0c4, 0, 1.3, -0.3));
+                const fronton = piece(new THREE.CylinderGeometry(0.01, 2, 0.8, 3), 0xe0e0e0, 0, 2.7, 0.2);
+                fronton.rotation.x = Math.PI / 2; fronton.scale.set(1.0, 0.6, 1);
+                m.add(fronton);
+            }
+            return m;
+        }
+
+        function afficherModele(categorie) {
+            if (modele) plateau.remove(modele);
+            if (photo3d) { plateau.remove(photo3d); photo3d = null; }
+            modele = categorie ? creerModele(categorie) : null;
+            if (modele) { modele.scale.setScalar(0.01); plateau.add(modele); }
+        }
+
+        // la photo du lieu flotte derriere le modele, comme un panneau
+        function ajouterPhoto3D(url) {
+            new THREE.TextureLoader().load(url, function (texture) {
+                texture.colorSpace = THREE.SRGBColorSpace;
+                const ratio = texture.image.width / texture.image.height;
+                photo3d = new THREE.Mesh(new THREE.PlaneGeometry(2 * ratio, 2), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
+                photo3d.position.set(0, 2.6, -2.4);
+                plateau.add(photo3d);
+            });
+        }
+
+        function redimensionner() {
+            const l = canvas.clientWidth, h = canvas.clientHeight;
+            if (canvas.width !== Math.round(l * renderer.getPixelRatio())) {
+                renderer.setSize(l, h, false);
+                camera3d.aspect = l / h;
+                camera3d.updateProjectionMatrix();
+            }
+        }
+
+        renderer.setAnimationLoop(function (t) {
+            redimensionner();
+            plateau.rotation.y = t / 2500;
+            if (modele) {
+                // petite animation d'apparition
+                const s = modele.scale.x + (1 - modele.scale.x) * 0.08;
+                modele.scale.setScalar(s);
+                const lampe = modele.getObjectByName('lampe');
+                if (lampe) lampe.material.color.setHSL(0.15, 1, 0.5 + 0.3 * Math.sin(t / 150));
+            }
+            halo.material.opacity = 0.6 + 0.4 * Math.sin(t / 500);
+            halo.material.transparent = true;
+            renderer.render(scene, camera3d);
+        });
+
+        // position au demarrage (sans bloquer)
+        demanderGPS();
+    </script>
+</body>
+</html>
