@@ -22,7 +22,7 @@
         button:disabled { opacity: .5; cursor: default; }
         #commande { flex: 1; min-width: 160px; padding: 8px; border-radius: 8px; border: 0; font-size: 14px; }
         /* webcam en bas a droite, en miroir pour que ce soit naturel */
-        #webcam { bottom: 20px; right: 10px; width: 240px; padding: 6px; display: none; }
+        #webcam { top: 70px; right: 10px; width: 240px; padding: 6px; display: none; }
         #webcam .cadre { position: relative; width: 240px; height: 180px; }
         #webcam video, #webcam canvas { position: absolute; inset: 0; width: 100%; height: 100%;
                                         transform: scaleX(-1); border-radius: 8px; }
@@ -44,6 +44,7 @@
         <button id="btnMain">✋ Activer la main</button>
         <button id="btnVoix">🎤 Activer la voix</button>
         <button id="btnLieux">📍 Lieux autour</button>
+        <button id="btnAide">❓ Aide</button>
         <input id="commande" placeholder="ou tapez une commande : « va à Nice », « zoom », « lieux »...">
     </div>
 
@@ -256,6 +257,10 @@
         // ------------------------------------------------------------------
         // 5) controle par la main : webcam + ml5 handPose
         // ------------------------------------------------------------------
+        const aide = document.getElementById('aide');
+        document.getElementById('btnAide').onclick = function () {
+            aide.style.display = aide.style.display === 'none' ? 'block' : 'none';
+        };
         const video = document.getElementById('video');
         const canvas = document.getElementById('squelette');
         const ctx = canvas.getContext('2d');
@@ -282,6 +287,11 @@
                 .then(function () {
                     canvas.width = video.videoWidth;
                     canvas.height = video.videoHeight;
+                    // IMPORTANT : ml5 lit video.width / video.height (0 par defaut) :
+                    // sans ces 2 lignes il analyse une image vide et ne trouve jamais la main
+                    video.width = video.videoWidth;
+                    video.height = video.videoHeight;
+                    aide.style.display = 'none'; // l'aide ne doit pas cacher la webcam
                     texteGeste.textContent = 'Chargement du modèle IA...';
                     if (handPose) return demarrerDetection();
                     handPose = ml5.handPose({ maxHands: 1 }, demarrerDetection);
